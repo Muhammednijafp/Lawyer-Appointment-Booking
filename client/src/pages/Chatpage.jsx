@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef, useContext } from "react"
 import { useParams, useNavigate } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import { getChatHistory, getCaseById } from "../api/fetchApi"
+import { WS_BASE_URL } from "../api/config"
 import DashboardLayout from "../layouts/DashboardLayout"
 
 function ChatPage() {
@@ -17,8 +18,8 @@ function ChatPage() {
 
   const socketRef = useRef(null)
   const bottomRef = useRef(null)
+  const seenSentRef = useRef(new Set())
 
-  // ✅ Load case details to get opponent info
   useEffect(() => {
     const loadCase = async () => {
       try {
@@ -31,7 +32,6 @@ function ChatPage() {
     if (caseId) loadCase()
   }, [caseId])
 
-  // Load chat history
   useEffect(() => {
     const loadHistory = async () => {
       setLoading(true)
@@ -54,11 +54,10 @@ function ChatPage() {
     if (caseId) loadHistory()
   }, [caseId])
 
-  // WebSocket
   useEffect(() => {
     if (!caseId) return
     const token = localStorage.getItem("access_token")
-    const socket = new WebSocket(`ws://127.0.0.1:8000/ws/chat/${caseId}/?token=${token}`)
+    const socket = new WebSocket(`${WS_BASE_URL}/ws/chat/${caseId}/?token=${token}`)
     socketRef.current = socket
 
     socket.onopen = () => { setConnected(true) }
@@ -66,16 +65,19 @@ function ChatPage() {
     socket.onmessage = (e) => {
       const data = JSON.parse(e.data)
       if (data.type === "seen_update") {
-        setMessages(prev => prev.map(msg => msg.id === data.message_id ? { ...msg, status: "seen" } : msg))
+        setMessages(prev => prev.map(msg => (msg.id === data.message_id ? { ...msg, status: "seen" } : msg)))
         return
       }
       if (!data.message) return
       setMessages(prev => {
         const withoutTemp = prev.filter(msg => !(msg.isTemp && msg.id === data.temp_id))
         return [...withoutTemp, {
-          id: data.message_id, message: data.message,
-          username: data.username, status: data.status || "sent",
-          timestamp: new Date().toISOString(), isTemp: false,
+          id: data.message_id,
+          message: data.message,
+          username: data.username,
+          status: data.status || "sent",
+          timestamp: new Date().toISOString(),
+          isTemp: false,
         }]
       })
     }
@@ -87,7 +89,20 @@ function ChatPage() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
-  }, [messages])
+
+    if (socketRef.current?.readyState !== WebSocket.OPEN) return
+    messages.forEach(msg => {
+      if (
+        !msg.isTemp &&
+        msg.username !== user?.username &&
+        msg.status !== "seen" &&
+        !seenSentRef.current.has(msg.id)
+      ) {
+        seenSentRef.current.add(msg.id)
+        socketRef.current.send(JSON.stringify({ type: "seen", message_id: msg.id }))
+      }
+    })
+  }, [messages, user?.username, connected])
 
   const sendMessage = () => {
     if (!input.trim() || !socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return
@@ -98,12 +113,6 @@ function ChatPage() {
     }])
     socketRef.current.send(JSON.stringify({ message: input, temp_id: tempId }))
     setInput("")
-  }
-
-  const sendSeen = (messageId) => {
-    if (socketRef.current?.readyState === WebSocket.OPEN) {
-      socketRef.current.send(JSON.stringify({ type: "seen", message_id: messageId }))
-    }
   }
 
   const statusIcon = (msg) => {
@@ -118,7 +127,6 @@ function ChatPage() {
     return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
   }
 
-  // ✅ Determine opponent from case data
   const opponent = caseData
     ? user?.username === caseData.client_username
       ? { name: caseData.lawyer_username || "Lawyer", role: "LAWYER", initial: (caseData.lawyer_username || "L")?.[0]?.toUpperCase() }
@@ -128,18 +136,13 @@ function ChatPage() {
   return (
     <DashboardLayout>
       <div className="d-flex" style={{ height: "calc(100vh - 100px)" }}>
-
-        {/* LEFT SIDEBAR — opponent profile */}
         <div className="border-end bg-white" style={{ width: "260px", flexShrink: 0, display: "flex", flexDirection: "column" }}>
-
-          {/* Back button */}
           <div style={{ padding: "12px 16px", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
             <button onClick={() => navigate(`/cases/${caseId}`)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", fontSize: 13, padding: 0 }}>
               ← Back to case
             </button>
           </div>
 
-          {/* Opponent profile card */}
           <div style={{ padding: "20px 16px" }}>
             <div style={{ fontSize: 11, color: "var(--color-text-tertiary)", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 12 }}>
               Chatting with
@@ -147,7 +150,6 @@ function ChatPage() {
 
             {opponent ? (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10 }}>
-                {/* Avatar */}
                 <div style={{
                   width: 64, height: 64, borderRadius: "50%",
                   background: opponent.role === "LAWYER" ? "#E6F1FB" : "#EAF3DE",
@@ -159,7 +161,6 @@ function ChatPage() {
                   {opponent.initial}
                 </div>
 
-                {/* Name */}
                 <div>
                   <div style={{ fontSize: 15, fontWeight: 500, color: "var(--color-text-primary)" }}>
                     {opponent.role === "LAWYER" ? `Adv. ${opponent.name}` : opponent.name}
@@ -169,7 +170,6 @@ function ChatPage() {
                   </div>
                 </div>
 
-                {/* Role badge */}
                 <span style={{
                   padding: "3px 12px", borderRadius: 20, fontSize: 11, fontWeight: 500,
                   background: opponent.role === "LAWYER" ? "#E6F1FB" : "#EAF3DE",
@@ -178,7 +178,6 @@ function ChatPage() {
                   {opponent.role}
                 </span>
 
-                {/* Case info */}
                 <div style={{ width: "100%", padding: "10px 12px", background: "var(--color-background-secondary)", borderRadius: 8, marginTop: 4 }}>
                   <div style={{ fontSize: 10, color: "var(--color-text-tertiary)", marginBottom: 4 }}>CASE</div>
                   <div style={{ fontSize: 12, color: "var(--color-text-primary)", fontWeight: 500 }}>
@@ -195,7 +194,6 @@ function ChatPage() {
               </div>
             )}
 
-            {/* Connection status */}
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 16, justifyContent: "center" }}>
               <span style={{ width: 8, height: 8, borderRadius: "50%", background: connected ? "#1D9E75" : "#DC3545", display: "inline-block" }} />
               <small style={{ color: "var(--color-text-secondary)", fontSize: 12 }}>
@@ -205,10 +203,7 @@ function ChatPage() {
           </div>
         </div>
 
-        {/* CHAT AREA */}
         <div className="flex-grow-1 d-flex flex-column">
-
-          {/* Chat header */}
           <div style={{
             padding: "12px 20px", borderBottom: "0.5px solid var(--color-border-tertiary)",
             background: "var(--color-background-primary)",
@@ -240,9 +235,7 @@ function ChatPage() {
             </small>
           </div>
 
-          {/* Messages */}
           <div className="flex-grow-1 p-3 overflow-auto" style={{ background: "#f5f7fb" }}>
-
             {loading && (
               <div style={{ textAlign: "center", padding: "60px 0", color: "var(--color-text-secondary)" }}>
                 <div className="spinner-border spinner-border-sm me-2" />
@@ -259,7 +252,6 @@ function ChatPage() {
 
             {!loading && messages.map((msg) => {
               const isMe = msg.username === user?.username
-              if (!isMe && msg.status !== "seen") sendSeen(msg.id)
 
               return (
                 <div key={msg.id} className={`d-flex mb-3 ${isMe ? "justify-content-end" : "justify-content-start"}`}>
@@ -269,7 +261,7 @@ function ChatPage() {
                       background: opponent?.role === "LAWYER" ? "#E6F1FB" : "#EAF3DE",
                       color: opponent?.role === "LAWYER" ? "#0C447C" : "#27500A",
                       display: "flex", alignItems: "center", justifyContent: "center",
-                      me: 8, fontSize: 12, fontWeight: 500, flexShrink: 0, alignSelf: "flex-end",
+                      fontSize: 12, fontWeight: 500, flexShrink: 0, alignSelf: "flex-end",
                       marginRight: 8,
                     }}>
                       {opponent?.initial || msg.username?.[0]?.toUpperCase()}
@@ -292,7 +284,6 @@ function ChatPage() {
             <div ref={bottomRef} />
           </div>
 
-          {/* Input */}
           <div className="p-3 border-top bg-white d-flex gap-2">
             <input
               className="form-control"
@@ -306,7 +297,6 @@ function ChatPage() {
               Send
             </button>
           </div>
-
         </div>
       </div>
     </DashboardLayout>

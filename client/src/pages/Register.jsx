@@ -1,20 +1,35 @@
-import { useState } from "react"
-import { useNavigate, Link } from "react-router-dom"
+import { useContext, useEffect, useState } from "react"
+import { useLocation, useNavigate, Link } from "react-router-dom"
 import { toast, ToastContainer } from "react-toastify"
+import { AuthContext } from "../context/authContextInstance"
 import { registerUser } from "../api/fetchApi"
 
 function Register() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const auth = useContext(AuthContext)
+  const user = auth?.user
+
+  const params = new URLSearchParams(location.search)
+  const initialRole = params.get("role") === "LAWYER" ? "LAWYER" : "CLIENT"
+  const redirectParam = params.get("redirect")
+
   const [formData, setFormData] = useState({
     username: "",
     email: "",
     phone: "",
     password: "",
     confirm_password: "",
-    role: "CLIENT",
+    role: initialRole,
     bar_council_number: "",
   })
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (user && localStorage.getItem("access_token")) {
+      navigate("/dashboard", { replace: true })
+    }
+  }, [user, navigate])
 
   const handleChange = (e) => setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
 
@@ -30,7 +45,6 @@ function Register() {
       return
     }
 
-    // ✅ Mandatory Bar Council ID validation for lawyer
     if (formData.role === "LAWYER") {
       const barId = formData.bar_council_number.trim()
       if (!barId) {
@@ -58,14 +72,26 @@ function Register() {
       await registerUser(payload)
 
       if (formData.role === "LAWYER") {
-        toast.success("Advocate registered! Please log in to apply for your directory listing.", {
-          autoClose: 3500,
-        })
+        toast.success("Advocate registered! Redirecting to sign in...", { autoClose: 1800 })
       } else {
-        toast.success("Account created successfully! Welcome to LawSystem.")
+        toast.success("Account created! Welcome to LawCore.", { autoClose: 1800 })
       }
 
-      setTimeout(() => navigate("/login"), 1800)
+      const loginPath = redirectParam
+        ? `/login?redirect=${encodeURIComponent(redirectParam)}`
+        : "/login"
+
+      setTimeout(() => {
+        navigate(loginPath, {
+          replace: true,
+          state: {
+            prefillUsername: payload.username,
+            prefillPassword: formData.password,
+            justRegistered: true,
+            registeredRole: formData.role,
+          },
+        })
+      }, 900)
     } catch (error) {
       const message =
         error.response?.data?.bar_council_number?.[0] ||
@@ -84,9 +110,8 @@ function Register() {
   return (
     <div className="auth-container">
       <ToastContainer position="top-right" autoClose={3000} />
-      
+
       <div className="auth-box">
-        {/* Header */}
         <div className="text-center mb-4">
           <div
             className="d-inline-flex align-items-center justify-content-center rounded-circle mb-2"
@@ -94,12 +119,15 @@ function Register() {
           >
             ⚖️
           </div>
-          <h3 className="fw-bold mb-1 text-dark" style={{ letterSpacing: "-0.02em" }}>Create an Account</h3>
-          <p className="text-muted small mb-0">Join our verified legal network and access counsel or cases</p>
+          <h3 className="fw-bold mb-1 text-dark" style={{ letterSpacing: "-0.02em" }}>
+            Join LawCore
+          </h3>
+          <p className="text-muted small mb-0">
+            Create your account to consult verified advocates or manage legal matters
+          </p>
         </div>
 
-        <form onSubmit={handleRegister}>
-          {/* Role selector pills */}
+        <form onSubmit={handleRegister} autoComplete="on">
           <div className="mb-3">
             <label className="form-label small fw-semibold text-secondary mb-1">I am registering as</label>
             <div className="d-flex gap-2">
@@ -128,7 +156,6 @@ function Register() {
             </div>
           </div>
 
-          {/* Bar Council ID (*) — Required for Lawyers */}
           {formData.role === "LAWYER" && (
             <div
               className="mb-3 p-3 rounded-3"
@@ -138,7 +165,7 @@ function Register() {
               }}
             >
               <div className="d-flex align-items-center justify-content-between mb-1">
-                <label className="form-label fw-bold mb-0 text-dark small d-flex align-items-center gap-1">
+                <label htmlFor="reg-bar-id" className="form-label fw-bold mb-0 text-dark small d-flex align-items-center gap-1">
                   <span>📜 Bar Council Enrollment ID</span>
                   <span className="text-danger fw-bold">*</span>
                 </label>
@@ -149,6 +176,7 @@ function Register() {
                 Required for advocate authenticity and directory listing.
               </p>
               <input
+                id="reg-bar-id"
                 name="bar_council_number"
                 className="form-control form-control-sm bg-white"
                 placeholder="e.g. K/1234/2020"
@@ -160,11 +188,14 @@ function Register() {
             </div>
           )}
 
-          {/* Username */}
           <div className="mb-3">
-            <label className="form-label small fw-semibold text-secondary mb-1">Username</label>
+            <label htmlFor="reg-username" className="form-label small fw-semibold text-secondary mb-1">
+              Username
+            </label>
             <input
+              id="reg-username"
               name="username"
+              autoComplete="username"
               className="form-control"
               placeholder="e.g. adv_johndoe"
               value={formData.username}
@@ -174,12 +205,15 @@ function Register() {
             />
           </div>
 
-          {/* Email */}
           <div className="mb-3">
-            <label className="form-label small fw-semibold text-secondary mb-1">Email Address</label>
+            <label htmlFor="reg-email" className="form-label small fw-semibold text-secondary mb-1">
+              Email Address
+            </label>
             <input
+              id="reg-email"
               name="email"
               type="email"
+              autoComplete="email"
               className="form-control"
               placeholder="e.g. advocate@example.com"
               value={formData.email}
@@ -188,12 +222,15 @@ function Register() {
             />
           </div>
 
-          {/* Phone */}
           <div className="mb-3">
-            <label className="form-label small fw-semibold text-secondary mb-1">Phone Number</label>
+            <label htmlFor="reg-phone" className="form-label small fw-semibold text-secondary mb-1">
+              Phone Number
+            </label>
             <input
+              id="reg-phone"
               name="phone"
               type="tel"
+              autoComplete="tel"
               className="form-control"
               placeholder="+91 98765 43210"
               value={formData.phone}
@@ -201,13 +238,16 @@ function Register() {
             />
           </div>
 
-          {/* Passwords grid */}
           <div className="row g-2 mb-4">
             <div className="col-6">
-              <label className="form-label small fw-semibold text-secondary mb-1">Password</label>
+              <label htmlFor="reg-password" className="form-label small fw-semibold text-secondary mb-1">
+                Password
+              </label>
               <input
+                id="reg-password"
                 name="password"
                 type="password"
+                autoComplete="new-password"
                 className="form-control"
                 placeholder="Min 8 chars"
                 value={formData.password}
@@ -216,10 +256,14 @@ function Register() {
               />
             </div>
             <div className="col-6">
-              <label className="form-label small fw-semibold text-secondary mb-1">Confirm</label>
+              <label htmlFor="reg-confirm" className="form-label small fw-semibold text-secondary mb-1">
+                Confirm
+              </label>
               <input
+                id="reg-confirm"
                 name="confirm_password"
                 type="password"
+                autoComplete="new-password"
                 className="form-control"
                 placeholder="Repeat password"
                 value={formData.confirm_password}
@@ -253,7 +297,7 @@ function Register() {
           </p>
           <div className="text-center mt-2">
             <Link to="/" className="text-secondary small text-decoration-none">
-              ← Return to Home
+              ← Return to LawCore Home
             </Link>
           </div>
         </form>

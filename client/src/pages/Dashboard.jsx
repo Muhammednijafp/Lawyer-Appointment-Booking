@@ -1,6 +1,6 @@
-import { useEffect, useState, useContext } from "react"
+import { useCallback, useEffect, useState, useContext } from "react"
 import { useNavigate, Link } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import {
   getDashboard,
   getAppointments,
@@ -260,7 +260,7 @@ function AdminReviewLawyersModal({ lawyers, onClose, onVerified }) {
       await verifyLawyer(userId, { action })
       toast.success(`Lawyer ${action === "approve" ? "approved & listed" : "rejected"}.`)
       onVerified()
-    } catch (err) {
+    } catch {
       toast.error("Failed to update lawyer status.")
     }
     setActionLoading(null)
@@ -355,16 +355,13 @@ function Dashboard() {
   const [pendingLawyers, setPendingLawyers] = useState([])
   const [showAdminReviewModal, setShowAdminReviewModal] = useState(false)
 
-  useEffect(() => {
-    loadAllData()
-  }, [user?.role])
-
-  const loadAllData = async () => {
+  const loadAllData = useCallback(async () => {
     setLoading(true)
+    setError(null)
     try {
       const res = await getDashboard()
       setStats(res.data)
-    } catch (err) {
+    } catch {
       setError("Failed to load dashboard data.")
     }
     setLoading(false)
@@ -400,7 +397,14 @@ function Dashboard() {
         console.error(err)
       }
     }
-  }
+  }, [user?.role])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadAllData()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [loadAllData])
 
   const timeUntil = (dateStr) => {
     const diff = new Date(dateStr) - new Date()
@@ -692,6 +696,7 @@ function Dashboard() {
       )}
 
       {/* ── KPI Stat Cards ─────────────────────────────────────────────── */}
+      {error && <div className="alert alert-danger">{error}</div>}
       {loading ? (
         <div className="row g-3 mb-4">
           {[...Array(4)].map((_, i) => (

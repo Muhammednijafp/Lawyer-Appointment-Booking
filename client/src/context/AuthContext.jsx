@@ -1,13 +1,35 @@
-import { createContext, useState } from "react"
+import { useEffect, useState } from "react"
 import { loginUser as loginUserApi, getCurrentUser } from "../api/fetchApi"
+import { AuthContext } from "./authContextInstance"
 
-export const AuthContext = createContext()
+const getInitialUser = () => {
+  const token = localStorage.getItem("access_token")
+  const rawUser = localStorage.getItem("user")
+  if (!token || !rawUser) return null
+  try {
+    return JSON.parse(rawUser)
+  } catch {
+    localStorage.removeItem("user")
+    return null
+  }
+}
 
 export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(getInitialUser)
 
-  const [user, setUser] = useState(
-    JSON.parse(localStorage.getItem("user")) || null
-  )
+  // Sync user profile on initial mount when a token is already stored
+  useEffect(() => {
+    const token = localStorage.getItem("access_token")
+    if (!token) return
+    getCurrentUser()
+      .then((res) => {
+        localStorage.setItem("user", JSON.stringify(res.data))
+        setUser(res.data)
+      })
+      .catch(() => {
+        // Handled by commonApi interceptor if refresh also fails
+      })
+  }, [])
 
   const loginUser = async (username, password) => {
     try {
@@ -20,13 +42,13 @@ export const AuthProvider = ({ children }) => {
       localStorage.setItem("user", JSON.stringify(userData))
       setUser(userData)
 
-      return { success: true, error: null }
+      return { success: true, user: userData, error: null }
     } catch (error) {
       const message =
         error.response?.data?.detail ||
         error.response?.data?.error ||
         "Invalid username or password."
-      return { success: false, error: message }
+      return { success: false, user: null, error: message }
     }
   }
 
@@ -35,8 +57,6 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem("refresh_token")
     localStorage.removeItem("user")
     setUser(null)
-    // ✅ Redirect to landing page on logout
-    window.location.href = "/"
   }
 
   const updateUser = (updatedData) => {

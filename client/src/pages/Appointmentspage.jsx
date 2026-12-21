@@ -1,6 +1,6 @@
-import { useEffect, useState, useContext } from "react"
+import { useCallback, useEffect, useMemo, useState, useContext } from "react"
 import { useNavigate, useLocation } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import {
   getAppointments,
   approveAppointment,
@@ -25,7 +25,6 @@ function StatusBadge({ status }) {
   )
 }
 
-// ── Book Appointment Modal — styled like Register page ─────────────────────
 function BookModal({ onClose, onBooked, prefilledLawyer }) {
   const [categories, setCategories] = useState([])
   const [loadingCats, setLoadingCats] = useState(true)
@@ -67,6 +66,7 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
       onClose()
     } catch (err) {
       const message =
+        err.response?.data?.appointment_date?.[0] ||
         err.response?.data?.detail ||
         err.response?.data?.error ||
         Object.values(err.response?.data || {})?.[0]?.[0] ||
@@ -77,21 +77,20 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
   }
 
   return (
-    <div style={{
-      position: "fixed", inset: 0,
-      background: "rgba(0,0,0,0.5)",
-      display: "flex", alignItems: "center", justifyContent: "center",
-      zIndex: 2000, padding: 16,
-    }}
+    <div
+      style={{
+        position: "fixed", inset: 0,
+        background: "rgba(0,0,0,0.5)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex: 2000, padding: 16,
+      }}
       onClick={onClose}
     >
-      {/* ✅ Card styled exactly like Register page */}
       <div
         onClick={e => e.stopPropagation()}
         className="card shadow-lg p-4"
         style={{ width: "460px", borderRadius: "16px", maxHeight: "90vh", overflowY: "auto" }}
       >
-        {/* Header — same as Register */}
         <div className="text-center mb-4">
           <h2 className="fw-bold">📅</h2>
           <h4 className="fw-bold mb-1">Book Appointment</h4>
@@ -103,8 +102,6 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
         </div>
 
         <form onSubmit={handleSubmit}>
-
-          {/* Lawyer ID */}
           <div className="mb-3">
             <label className="form-label fw-semibold">
               Lawyer ID <span className="text-danger">*</span>
@@ -127,7 +124,6 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
             )}
           </div>
 
-          {/* Category */}
           <div className="mb-3">
             <label className="form-label fw-semibold">
               Case Category <span className="text-danger">*</span>
@@ -154,10 +150,9 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
             )}
           </div>
 
-          {/* Date & Time */}
           <div className="mb-3">
             <label className="form-label fw-semibold">
-              Preferred Date & Time <span className="text-danger">*</span>
+              Preferred Date &amp; Time <span className="text-danger">*</span>
             </label>
             <input
               name="appointment_date"
@@ -170,7 +165,6 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
             />
           </div>
 
-          {/* Description */}
           <div className="mb-4">
             <label className="form-label fw-semibold">Description</label>
             <textarea
@@ -184,7 +178,6 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
             />
           </div>
 
-          {/* Submit — same style as Register */}
           <button
             type="submit"
             className="btn btn-primary w-100 py-2 fw-semibold"
@@ -195,7 +188,6 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
             ) : "Book Appointment"}
           </button>
 
-          {/* Cancel link — same style as Register's login link */}
           <p className="text-center mt-3 mb-0 text-muted">
             Changed your mind?{" "}
             <span
@@ -206,67 +198,65 @@ function BookModal({ onClose, onBooked, prefilledLawyer }) {
               Cancel
             </span>
           </p>
-
         </form>
       </div>
     </div>
   )
 }
 
-// ── Main Page ──────────────────────────────────────────────────────────────
 function AppointmentsPage() {
   const { user } = useContext(AuthContext)
   const navigate = useNavigate()
   const location = useLocation()
 
   const [appointments, setAppointments] = useState([])
-  const [filtered, setFiltered] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [statusFilter, setStatusFilter] = useState("All")
   const [showModal, setShowModal] = useState(false)
   const [actionLoading, setActionLoading] = useState(null)
 
-  // ✅ Read prefilled lawyer from URL params
   const urlParams = new URLSearchParams(location.search)
-  const prefilledLawyer = urlParams.get("lawyer")
-    ? { id: urlParams.get("lawyer"), name: urlParams.get("name") || "" }
-    : null
+  const prefilledLawyerParam = urlParams.get("lawyer")
+  const prefilledNameParam = urlParams.get("name") || ""
+  const prefilledLawyer = useMemo(
+    () => (prefilledLawyerParam ? { id: prefilledLawyerParam, name: prefilledNameParam } : null),
+    [prefilledLawyerParam, prefilledNameParam]
+  )
 
-  useEffect(() => {
-    if (prefilledLawyer) setShowModal(true)
-  }, [])
-
-  useEffect(() => { loadAppointments() }, [])
-
-  useEffect(() => {
-    setFiltered(
-      statusFilter === "All"
-        ? appointments
-        : appointments.filter(a => a.status === statusFilter)
-    )
-  }, [statusFilter, appointments])
-
-  const loadAppointments = async () => {
+  const loadAppointments = useCallback(async () => {
     setLoading(true)
     try {
       const res = await getAppointments()
       const data = Array.isArray(res.data) ? res.data : res.data.results || []
       setAppointments(data)
-    } catch (err) {
+    } catch {
       setError("Failed to load appointments.")
     }
     setLoading(false)
-  }
+  }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (prefilledLawyer && user?.role === "CLIENT") setShowModal(true)
+      loadAppointments()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [prefilledLawyer, user?.role, loadAppointments])
+
+  const filtered = useMemo(
+    () => (statusFilter === "All" ? appointments : appointments.filter(a => a.status === statusFilter)),
+    [statusFilter, appointments]
+  )
 
   const handleApprove = async (id) => {
     setActionLoading(id + "_approve")
     try {
       const res = await approveAppointment(id)
-      setAppointments(prev => prev.map(a => a.id === id ? { ...a, status: "Approved" } : a))
+      setAppointments(prev => prev.map(a => (a.id === id ? { ...a, status: "Approved" } : a)))
       toast.success("Appointment approved! Case created.")
       if (res.data?.case_id) navigate(`/cases/${res.data.case_id}`)
-    } catch (err) {
+    } catch {
       toast.error("Failed to approve appointment.")
     }
     setActionLoading(null)
@@ -276,9 +266,9 @@ function AppointmentsPage() {
     setActionLoading(id + "_reject")
     try {
       await rejectAppointment(id)
-      setAppointments(prev => prev.map(a => a.id === id ? { ...a, status: "Rejected" } : a))
+      setAppointments(prev => prev.map(a => (a.id === id ? { ...a, status: "Rejected" } : a)))
       toast.success("Appointment rejected.")
-    } catch (err) {
+    } catch {
       toast.error("Failed to reject appointment.")
     }
     setActionLoading(null)
@@ -299,7 +289,6 @@ function AppointmentsPage() {
         />
       )}
 
-      {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
         <div>
           <h4 style={{ fontWeight: 500, margin: "0 0 4px" }}>Appointments</h4>
@@ -320,7 +309,6 @@ function AppointmentsPage() {
         )}
       </div>
 
-      {/* Status filter */}
       <div style={{
         display: "flex", gap: 6, marginBottom: 20,
         padding: "4px", background: "var(--color-background-secondary)",
@@ -381,17 +369,18 @@ function AppointmentsPage() {
       {!loading && filtered.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {filtered.map(appt => (
-            <div key={appt.id} style={{
-              background: "var(--color-background-primary)",
-              border: "0.5px solid var(--color-border-tertiary)",
-              borderRadius: 12, padding: "18px 20px",
-              transition: "border-color 0.15s",
-            }}
-              onMouseEnter={e => e.currentTarget.style.borderColor = "var(--color-border-secondary)"}
-              onMouseLeave={e => e.currentTarget.style.borderColor = "var(--color-border-tertiary)"}
+            <div
+              key={appt.id}
+              style={{
+                background: "var(--color-background-primary)",
+                border: "0.5px solid var(--color-border-tertiary)",
+                borderRadius: 12, padding: "18px 20px",
+                transition: "border-color 0.15s",
+              }}
+              onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--color-border-secondary)" }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--color-border-tertiary)" }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-
                 <div style={{ flex: 1, minWidth: 200 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
                     <div style={{
@@ -442,7 +431,6 @@ function AppointmentsPage() {
                   )}
                 </div>
 
-                {/* Actions */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 130 }}>
                   {user?.role === "LAWYER" && appt.status === "Pending" && (
                     <>
@@ -463,13 +451,11 @@ function AppointmentsPage() {
                     </button>
                   )}
                 </div>
-
               </div>
             </div>
           ))}
         </div>
       )}
-
     </DashboardLayout>
   )
 }

@@ -9,3 +9,10 @@ django-extensions
 razorpay
 reportlab
 asgiref
+python-decouple
+drf-spectacular
+pytest-django
+ruff
+psycopg[binary]
+dj-database-url
+whitenoise

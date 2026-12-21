@@ -1,6 +1,6 @@
 import { useContext } from "react"
 import { useNavigate, useLocation } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import NotificationDropdown from "./NotificationDropdown"
 
 function Navbar() {
@@ -10,7 +10,7 @@ function Navbar() {
 
   const handleLogout = () => {
     logoutUser()
-    navigate("/")
+    navigate("/", { replace: true })
   }
 
   // Determine current section title

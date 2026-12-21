@@ -1,20 +1,31 @@
+from django.db.models import Count, Q
+from django.utils import timezone
 from rest_framework.views import APIView
-from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
-from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
-from rest_framework import status, filters
-from django.utils import timezone
-from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import status
+
 from .models import User, LawyerProfile, Review
 from .serializers import (
     RegisterSerializer,
     UserSerializer,
+    ClientDirectorySerializer,
     LawyerProfileSerializer,
     LawyerProfileUpdateSerializer,
     ApplyListingSerializer,
     ReviewSerializer,
 )
+
+ALLOWED_LAWYER_SORT_FIELDS = {
+    "-average_rating",
+    "average_rating",
+    "-experience_years",
+    "experience_years",
+    "consultation_fee",
+    "-consultation_fee",
+    "-total_cases",
+    "-created_at",
+}
 
 
 # ── Auth Views ─────────────────────────────────────────────────────────────
@@ -27,7 +38,7 @@ class RegisterView(APIView):
             serializer.save()
             return Response(
                 {"message": "User registered successfully. Please login to continue."},
-                status=status.HTTP_201_CREATED
+                status=status.HTTP_201_CREATED,
             )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -47,51 +58,74 @@ class CurrentUserView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+class AdminClientListView(APIView):
+    """Admin-only view listing registered clients and activity counts"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role != "ADMIN":
+            return Response(
+                {"error": "Admin privileges required."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        clients = (
+            User.objects.filter(role="CLIENT")
+            .annotate(
+                total_cases=Count("client_cases", distinct=True),
+                total_appointments=Count("client_appointments", distinct=True),
+            )
+            .order_by("-date_joined")
+        )
+        serializer = ClientDirectorySerializer(clients, many=True)
+        return Response(serializer.data)
+
+
 # ── Lawyer Directory Views ─────────────────────────────────────────────────
 class LawyerListView(APIView):
     """Public lawyer directory — no login required"""
     permission_classes = [AllowAny]
 
     def get(self, request):
-        profiles = LawyerProfile.objects.select_related('user').all()
+        profiles = LawyerProfile.objects.select_related("user").prefetch_related(
+            "reviews__client"
+        )
 
-        # Filter by verified status if specified
-        verified = request.query_params.get('verified')
-        if verified == 'true':
+        verified = request.query_params.get("verified")
+        if verified == "true":
             profiles = profiles.filter(is_verified=True)
-        elif verified == 'pending':
-            profiles = profiles.filter(verification_status='PENDING')
+        elif verified == "pending":
+            if not request.user.is_authenticated or request.user.role != "ADMIN":
+                return Response(
+                    {"error": "Admin privileges required to filter pending applications."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            profiles = profiles.filter(verification_status="PENDING")
 
-        # Filter by specialization
-        specialization = request.query_params.get('specialization')
+        specialization = request.query_params.get("specialization")
         if specialization:
             profiles = profiles.filter(specialization=specialization)
 
-        # Filter by court level
-        court_level = request.query_params.get('court_level')
+        court_level = request.query_params.get("court_level")
         if court_level:
             profiles = profiles.filter(court_level=court_level)
 
-        # Filter by availability
-        available = request.query_params.get('available')
-        if available == 'true':
+        available = request.query_params.get("available")
+        if available == "true":
             profiles = profiles.filter(is_available=True)
 
-        # Search by name, city, bar council id or bio
-        search = request.query_params.get('search')
+        search = (request.query_params.get("search") or "").strip()
         if search:
             profiles = profiles.filter(
-                user__username__icontains=search
-            ) | profiles.filter(
-                city__icontains=search
-            ) | profiles.filter(
-                bio__icontains=search
-            ) | profiles.filter(
-                bar_council_number__icontains=search
+                Q(user__username__icontains=search)
+                | Q(city__icontains=search)
+                | Q(bio__icontains=search)
+                | Q(bar_council_number__icontains=search)
             )
 
-        # Sort by rating or experience
-        sort = request.query_params.get('sort', '-average_rating')
+        sort = request.query_params.get("sort", "-average_rating")
+        if sort not in ALLOWED_LAWYER_SORT_FIELDS:
+            sort = "-average_rating"
         profiles = profiles.order_by(sort)
 
         serializer = LawyerProfileSerializer(profiles, many=True)
@@ -104,9 +138,13 @@ class LawyerDetailView(APIView):
 
     def get(self, request, user_id):
         try:
-            profile = LawyerProfile.objects.select_related('user').get(user__id=user_id)
+            profile = (
+                LawyerProfile.objects.select_related("user")
+                .prefetch_related("reviews__client")
+                .get(user__id=user_id)
+            )
         except LawyerProfile.DoesNotExist:
-            return Response({"error": "Lawyer not found."}, status=404)
+            return Response({"error": "Lawyer not found."}, status=status.HTTP_404_NOT_FOUND)
 
         serializer = LawyerProfileSerializer(profile)
         return Response(serializer.data)
@@ -118,28 +156,21 @@ class MyLawyerProfileView(APIView):
 
     def get(self, request):
         if request.user.role != "LAWYER":
-            return Response({"error": "Only lawyers have a profile."}, status=403)
-        try:
-            profile = request.user.lawyer_profile
-        except LawyerProfile.DoesNotExist:
-            profile = LawyerProfile.objects.create(user=request.user)
-
+            return Response({"error": "Only lawyers have a profile."}, status=status.HTTP_403_FORBIDDEN)
+        profile, _ = LawyerProfile.objects.get_or_create(user=request.user)
         serializer = LawyerProfileSerializer(profile)
         return Response(serializer.data)
 
     def patch(self, request):
         if request.user.role != "LAWYER":
-            return Response({"error": "Only lawyers can update a profile."}, status=403)
-        try:
-            profile = request.user.lawyer_profile
-        except LawyerProfile.DoesNotExist:
-            profile = LawyerProfile.objects.create(user=request.user)
+            return Response({"error": "Only lawyers can update a profile."}, status=status.HTTP_403_FORBIDDEN)
+        profile, _ = LawyerProfile.objects.get_or_create(user=request.user)
 
         serializer = LawyerProfileUpdateSerializer(profile, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
             return Response(LawyerProfileSerializer(profile).data)
-        return Response(serializer.errors, status=400)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class ApplyForListingView(APIView):
@@ -148,12 +179,9 @@ class ApplyForListingView(APIView):
 
     def post(self, request):
         if request.user.role != "LAWYER":
-            return Response({"error": "Only lawyers can apply for listing."}, status=403)
+            return Response({"error": "Only lawyers can apply for listing."}, status=status.HTTP_403_FORBIDDEN)
 
-        try:
-            profile = request.user.lawyer_profile
-        except LawyerProfile.DoesNotExist:
-            profile = LawyerProfile.objects.create(user=request.user)
+        profile, _ = LawyerProfile.objects.get_or_create(user=request.user)
 
         serializer = ApplyListingSerializer(profile, data=request.data, partial=True)
         if serializer.is_valid():
@@ -162,23 +190,27 @@ class ApplyForListingView(APIView):
             profile.applied_at = timezone.now()
             profile.save()
 
-            # Notify admins of the new application
             try:
                 from notifications.models import Notification
                 admins = User.objects.filter(role="ADMIN")
-                for admin_user in admins:
-                    Notification.objects.create(
+                Notification.objects.bulk_create([
+                    Notification(
                         user=admin_user,
                         title="Lawyer Listing Application",
-                        message=f"Advocate {request.user.username} (Bar Council: {profile.bar_council_number}) applied for directory listing.",
-                        notification_type="SYSTEM"
+                        message=(
+                            f"Advocate {request.user.username} "
+                            f"(Bar Council: {profile.bar_council_number}) applied for directory listing."
+                        ),
+                        notification_type="SYSTEM",
                     )
-            except Exception as e:
+                    for admin_user in admins
+                ])
+            except Exception:
                 pass
 
             return Response({
                 "message": "Application for directory listing submitted! Status is now Pending Review.",
-                "profile": LawyerProfileSerializer(profile).data
+                "profile": LawyerProfileSerializer(profile).data,
             }, status=status.HTTP_200_OK)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -190,15 +222,15 @@ class VerifyLawyerView(APIView):
 
     def post(self, request, user_id):
         if request.user.role != "ADMIN":
-            return Response({"error": "Admin privileges required."}, status=403)
+            return Response({"error": "Admin privileges required."}, status=status.HTTP_403_FORBIDDEN)
 
         try:
             profile = LawyerProfile.objects.select_related("user").get(user__id=user_id)
         except LawyerProfile.DoesNotExist:
-            return Response({"error": "Lawyer profile not found."}, status=404)
+            return Response({"error": "Lawyer profile not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        action_type = request.data.get("action", "").lower().strip()
-        notes = request.data.get("notes", "").strip()
+        action_type = (request.data.get("action") or "").lower().strip()
+        notes = (request.data.get("notes") or "").strip()
 
         from notifications.models import Notification
 
@@ -210,46 +242,44 @@ class VerifyLawyerView(APIView):
                 profile.verification_notes = notes
             profile.save()
 
-            try:
-                Notification.objects.create(
-                    user=profile.user,
-                    title="Bar Council Verification Approved",
-                    message="Congratulations! Your advocate credentials have been verified and approved for the public directory.",
-                    notification_type="SYSTEM"
-                )
-            except Exception:
-                pass
+            Notification.objects.create(
+                user=profile.user,
+                title="Bar Council Verification Approved",
+                message="Congratulations! Your advocate credentials have been verified and approved for the public directory.",
+                notification_type="SYSTEM",
+            )
 
             return Response({
                 "message": f"Lawyer {profile.user.username} approved for directory listing.",
-                "profile": LawyerProfileSerializer(profile).data
+                "profile": LawyerProfileSerializer(profile).data,
             })
-        elif action_type == "reject":
+
+        if action_type == "reject":
             profile.is_verified = False
             profile.verification_status = "REJECTED"
             if notes:
                 profile.verification_notes = notes
             profile.save()
 
-            try:
-                Notification.objects.create(
-                    user=profile.user,
-                    title="Listing Application Rejected",
-                    message=f"Your directory listing application was rejected. Note: {notes or 'Bar Council ID could not be validated.'}",
-                    notification_type="SYSTEM"
-                )
-            except Exception:
-                pass
+            Notification.objects.create(
+                user=profile.user,
+                title="Listing Application Rejected",
+                message=(
+                    "Your directory listing application was rejected. "
+                    f"Note: {notes or 'Bar Council ID could not be validated.'}"
+                ),
+                notification_type="SYSTEM",
+            )
 
             return Response({
                 "message": f"Lawyer {profile.user.username} application rejected.",
-                "profile": LawyerProfileSerializer(profile).data
+                "profile": LawyerProfileSerializer(profile).data,
             })
-        else:
-            return Response(
-                {"error": "Invalid action. Use 'approve' or 'reject'."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+
+        return Response(
+            {"error": "Invalid action. Use 'approve' or 'reject'."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
 
 class ReviewView(APIView):
@@ -258,20 +288,19 @@ class ReviewView(APIView):
 
     def post(self, request, user_id):
         if request.user.role != "CLIENT":
-            return Response({"error": "Only clients can submit reviews."}, status=403)
+            return Response({"error": "Only clients can submit reviews."}, status=status.HTTP_403_FORBIDDEN)
 
         try:
             profile = LawyerProfile.objects.get(user__id=user_id)
         except LawyerProfile.DoesNotExist:
-            return Response({"error": "Lawyer not found."}, status=404)
+            return Response({"error": "Lawyer not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        # Check if already reviewed
         if Review.objects.filter(lawyer=profile, client=request.user).exists():
-            return Response({"error": "You have already reviewed this lawyer."}, status=400)
+            return Response({"error": "You have already reviewed this lawyer."}, status=status.HTTP_400_BAD_REQUEST)
 
         serializer = ReviewSerializer(data=request.data)
         if serializer.is_valid():
             serializer.save(lawyer=profile, client=request.user)
             profile.update_rating()
-            return Response(serializer.data, status=201)
-        return Response(serializer.errors, status=400)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

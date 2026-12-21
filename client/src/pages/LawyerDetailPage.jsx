@@ -1,7 +1,8 @@
 import { useEffect, useState, useContext } from "react"
 import { useParams, useNavigate, Link } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import { getLawyerById, submitReview } from "../api/fetchApi"
+import { getMediaUrl } from "../api/config"
 
 function StarRating({ rating, interactive = false, onChange }) {
   const [hover, setHover] = useState(0)
@@ -52,7 +53,7 @@ function LawyerDetailPage() {
       try {
         const res = await getLawyerById(userId)
         setLawyer(res.data)
-      } catch (err) {
+      } catch {
         setError("Advocate not found or profile is unavailable.")
       }
       setLoading(false)
@@ -129,7 +130,7 @@ function LawyerDetailPage() {
             ← Directory
           </button>
           <Link to="/" className="text-decoration-none fw-bold text-dark fs-5">
-            ⚖️ LexCore
+            ⚖️ LawCore
           </Link>
         </div>
 
@@ -172,7 +173,7 @@ function LawyerDetailPage() {
               >
                 {lawyer.profile_image ? (
                   <img
-                    src={`http://127.0.0.1:8000${lawyer.profile_image}`}
+                    src={getMediaUrl(lawyer.profile_image)}
                     alt=""
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
@@ -240,20 +241,28 @@ function LawyerDetailPage() {
                   ₹{parseFloat(lawyer.consultation_fee || 0).toLocaleString()}
                 </h3>
 
-                <button
-                  onClick={handleBook}
-                  disabled={!lawyer.is_available}
-                  className="btn btn-sm btn-primary w-100 fw-bold mt-1"
-                  style={{
-                    background: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
-                    borderColor: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
-                  }}
-                >
-                  {lawyer.is_available ? "Book Appointment" : "Unavailable"}
-                </button>
-                {!user && lawyer.is_available && (
-                  <small className="text-muted" style={{ fontSize: "10px" }}>
-                    Sign in required to confirm slot
+                {(!user || user.role === "CLIENT") ? (
+                  <>
+                    <button
+                      onClick={handleBook}
+                      disabled={!lawyer.is_available}
+                      className="btn btn-sm btn-primary w-100 fw-bold mt-1"
+                      style={{
+                        background: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
+                        borderColor: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
+                      }}
+                    >
+                      {lawyer.is_available ? "Book Appointment" : "Unavailable"}
+                    </button>
+                    {!user && lawyer.is_available && (
+                      <small className="text-muted" style={{ fontSize: "10px" }}>
+                        Sign in required to confirm slot
+                      </small>
+                    )}
+                  </>
+                ) : (
+                  <small className="text-muted" style={{ fontSize: "11px" }}>
+                    Client account required to book
                   </small>
                 )}
               </div>

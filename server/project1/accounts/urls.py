@@ -2,6 +2,7 @@ from django.urls import path
 from .views import (
     RegisterView,
     CurrentUserView,
+    AdminClientListView,
     LawyerListView,
     LawyerDetailView,
     MyLawyerProfileView,
@@ -14,6 +15,7 @@ urlpatterns = [
     # Auth
     path("register/", RegisterView.as_view(), name="register"),
     path("me/", CurrentUserView.as_view(), name="current_user"),
+    path("clients/", AdminClientListView.as_view(), name="admin_client_list"),
 
     # Lawyer directory — public
     path("lawyers/", LawyerListView.as_view(), name="lawyer_list"),

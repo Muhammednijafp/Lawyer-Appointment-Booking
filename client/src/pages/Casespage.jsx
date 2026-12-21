@@ -1,14 +1,14 @@
-import { useEffect, useState, useContext } from "react"
+import { useEffect, useMemo, useState, useContext } from "react"
 import { useNavigate } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import { getCases, updateCase } from "../api/fetchApi"
 import DashboardLayout from "../layouts/DashboardLayout"
 
 function StatusBadge({ status }) {
   const map = {
-    Pending:  { bg: "#FAEEDA", color: "#633806" },
-    Ongoing:  { bg: "#E6F1FB", color: "#0C447C" },
-    Closed:   { bg: "#EAF3DE", color: "#27500A" },
+    Pending: { bg: "#FAEEDA", color: "#633806" },
+    Ongoing: { bg: "#E6F1FB", color: "#0C447C" },
+    Closed:  { bg: "#EAF3DE", color: "#27500A" },
   }
   const s = map[status] || { bg: "#F1EFE8", color: "#444441" }
   return (
@@ -37,16 +37,16 @@ function CaseCard({ caseItem, onView, onStatusChange, role }) {
   }
 
   return (
-    <div style={{
-      background: "var(--color-background-primary)",
-      border: "0.5px solid var(--color-border-tertiary)",
-      borderRadius: 12, padding: 16, cursor: "pointer",
-      transition: "border-color 0.15s",
-    }}
-      onMouseEnter={e => e.currentTarget.style.borderColor = "var(--color-border-secondary)"}
-      onMouseLeave={e => e.currentTarget.style.borderColor = "var(--color-border-tertiary)"}
+    <div
+      style={{
+        background: "var(--color-background-primary)",
+        border: "0.5px solid var(--color-border-tertiary)",
+        borderRadius: 12, padding: 16, cursor: "pointer",
+        transition: "border-color 0.15s",
+      }}
+      onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--color-border-secondary)" }}
+      onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--color-border-tertiary)" }}
     >
-      {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
         <div style={{ fontSize: 14, fontWeight: 500, color: "var(--color-text-primary)", paddingRight: 8 }}>
           {caseItem.title}
@@ -54,7 +54,6 @@ function CaseCard({ caseItem, onView, onStatusChange, role }) {
         <StatusBadge status={caseItem.status} />
       </div>
 
-      {/* Description */}
       <div style={{
         fontSize: 12, color: "var(--color-text-secondary)",
         marginBottom: 12, lineHeight: 1.5,
@@ -64,7 +63,6 @@ function CaseCard({ caseItem, onView, onStatusChange, role }) {
         {caseItem.description || "No description provided."}
       </div>
 
-      {/* Meta */}
       <div style={{ display: "flex", gap: 16, marginBottom: 12 }}>
         <div>
           <div style={{ fontSize: 10, color: "var(--color-text-tertiary)" }}>CATEGORY</div>
@@ -88,7 +86,6 @@ function CaseCard({ caseItem, onView, onStatusChange, role }) {
         </div>
       </div>
 
-      {/* Footer */}
       <div style={{
         display: "flex", justifyContent: "space-between", alignItems: "center",
         borderTop: "0.5px solid var(--color-border-tertiary)", paddingTop: 10,
@@ -98,7 +95,6 @@ function CaseCard({ caseItem, onView, onStatusChange, role }) {
         </div>
 
         <div style={{ display: "flex", gap: 8 }}>
-          {/* Lawyer/Admin status update */}
           {(role === "LAWYER" || role === "ADMIN") && caseItem.status !== "Closed" && (
             <select
               value={caseItem.status}
@@ -140,7 +136,6 @@ function CasesPage() {
   const navigate = useNavigate()
 
   const [cases, setCases] = useState([])
-  const [filtered, setFiltered] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [search, setSearch] = useState("")
@@ -154,7 +149,6 @@ function CasesPage() {
         const res = await getCases()
         const data = Array.isArray(res.data) ? res.data : res.data.results || []
         setCases(data)
-        setFiltered(data)
       } catch (err) {
         setError("Failed to load cases.")
         console.error(err)
@@ -164,31 +158,26 @@ function CasesPage() {
     loadCases()
   }, [])
 
-  // ── Filter logic ──────────────────────────────────────────
-  useEffect(() => {
+  const filtered = useMemo(() => {
     let result = [...cases]
-
     if (search.trim()) {
-      result = result.filter(c =>
-        c.title.toLowerCase().includes(search.toLowerCase()) ||
-        c.description?.toLowerCase().includes(search.toLowerCase())
+      const q = search.toLowerCase()
+      result = result.filter(
+        c => c.title.toLowerCase().includes(q) || c.description?.toLowerCase().includes(q)
       )
     }
-
     if (statusFilter !== "All") {
       result = result.filter(c => c.status === statusFilter)
     }
-
     if (categoryFilter !== "All") {
       result = result.filter(c => c.category_name === categoryFilter)
     }
-
-    setFiltered(result)
+    return result
   }, [search, statusFilter, categoryFilter, cases])
 
   const handleStatusChange = (id, newStatus) => {
     setCases(prev =>
-      prev.map(c => c.id === id ? { ...c, status: newStatus } : c)
+      prev.map(c => (c.id === id ? { ...c, status: newStatus } : c))
     )
   }
 
@@ -197,7 +186,6 @@ function CasesPage() {
 
   return (
     <DashboardLayout>
-      {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div>
           <h4 style={{ fontWeight: 500, margin: 0 }}>
@@ -209,9 +197,7 @@ function CasesPage() {
         </div>
       </div>
 
-      {/* Filters */}
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 20 }}>
-        {/* Search */}
         <input
           placeholder="Search cases..."
           value={search}
@@ -225,7 +211,6 @@ function CasesPage() {
           }}
         />
 
-        {/* Category filter */}
         <select
           value={categoryFilter}
           onChange={e => setCategoryFilter(e.target.value)}
@@ -240,7 +225,6 @@ function CasesPage() {
           {categories.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
 
-        {/* Status filter pills */}
         <div style={{ display: "flex", gap: 6 }}>
           {statuses.map(s => (
             <button
@@ -260,7 +244,6 @@ function CasesPage() {
         </div>
       </div>
 
-      {/* Error */}
       {error && (
         <div style={{
           background: "var(--color-background-danger)", color: "var(--color-text-danger)",
@@ -270,7 +253,6 @@ function CasesPage() {
         </div>
       )}
 
-      {/* Loading */}
       {loading && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 16 }}>
           {[...Array(3)].map((_, i) => (
@@ -283,7 +265,6 @@ function CasesPage() {
         </div>
       )}
 
-      {/* Empty */}
       {!loading && filtered.length === 0 && (
         <div style={{ textAlign: "center", padding: "60px 0", color: "var(--color-text-secondary)" }}>
           <div style={{ fontSize: 40, marginBottom: 12 }}>📁</div>
@@ -296,7 +277,6 @@ function CasesPage() {
         </div>
       )}
 
-      {/* Cases Grid */}
       {!loading && filtered.length > 0 && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 16 }}>
           {filtered.map(c => (

@@ -1,14 +1,15 @@
 from rest_framework import serializers
+from project1.validators import validate_document_file, validate_image_file
 from .models import User, LawyerProfile, Review
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True)
+    password = serializers.CharField(write_only=True, min_length=8)
     confirm_password = serializers.CharField(write_only=True)
     bar_council_number = serializers.CharField(
         required=False,
         allow_blank=True,
-        write_only=True
+        write_only=True,
     )
 
     class Meta:
@@ -16,8 +17,13 @@ class RegisterSerializer(serializers.ModelSerializer):
         fields = [
             "username", "email", "phone",
             "password", "confirm_password", "role",
-            "bar_council_number"
+            "bar_council_number",
         ]
+
+    def validate_role(self, value):
+        if value not in ("CLIENT", "LAWYER"):
+            raise serializers.ValidationError("Public registration only supports Client or Lawyer roles.")
+        return value
 
     def validate(self, data):
         if data["password"] != data["confirm_password"]:
@@ -46,13 +52,12 @@ class RegisterSerializer(serializers.ModelSerializer):
         user.set_password(password)
         user.save()
 
-        # ✅ Auto-create LawyerProfile if registering as LAWYER
         if user.role == "LAWYER":
             LawyerProfile.objects.create(
                 user=user,
                 bar_council_number=bar_council_number.strip() if bar_council_number else None,
                 verification_status="NOT_APPLIED",
-                is_verified=False
+                is_verified=False,
             )
 
         return user
@@ -62,7 +67,22 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "username", "email", "role", "lawyer_type", "phone", "profile_image"]
-        read_only_fields = ["id"]
+        read_only_fields = ["id", "role"]
+
+    def validate_profile_image(self, value):
+        return validate_image_file(value)
+
+
+class ClientDirectorySerializer(serializers.ModelSerializer):
+    total_cases = serializers.IntegerField(read_only=True)
+    total_appointments = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = [
+            "id", "username", "email", "phone",
+            "date_joined", "total_cases", "total_appointments",
+        ]
 
 
 class ReviewSerializer(serializers.ModelSerializer):
@@ -101,33 +121,43 @@ class LawyerProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "average_rating", "total_reviews", "created_at",
-            "is_verified", "applied_at", "verified_at"
+            "is_verified", "applied_at", "verified_at",
         ]
 
 
 class LawyerProfileUpdateSerializer(serializers.ModelSerializer):
     """Used by lawyer to update their own profile"""
+
     class Meta:
         model = LawyerProfile
         fields = [
             "bar_council_number", "specialization", "court_level",
             "experience_years", "consultation_fee",
             "bio", "state", "city", "is_available",
-            "bar_council_document"
+            "bar_council_document",
         ]
+
+    def validate_bar_council_document(self, value):
+        return validate_document_file(value)
 
 
 class ApplyListingSerializer(serializers.ModelSerializer):
     """Used by lawyer to apply for directory listing and verification"""
+
     class Meta:
         model = LawyerProfile
         fields = [
             "bar_council_number", "specialization", "court_level",
             "experience_years", "consultation_fee",
-            "bio", "state", "city", "bar_council_document"
+            "bio", "state", "city", "bar_council_document",
         ]
 
     def validate_bar_council_number(self, value):
         if not value or not str(value).strip():
-            raise serializers.ValidationError("Valid Bar Council Enrollment ID is mandatory to apply for directory listing.")
+            raise serializers.ValidationError(
+                "Valid Bar Council Enrollment ID is mandatory to apply for directory listing."
+            )
         return value.strip()
+
+    def validate_bar_council_document(self, value):
+        return validate_document_file(value)

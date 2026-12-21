@@ -1,0 +1,28 @@
+# Environment & Secrets
+.env
+*.env.local
+server/project1/.env
+client/.env
+
+# Python / Django
+__pycache__/
+*.py[cod]
+*.sqlite3
+server/env/
+server/project1/media/
+server/project1/staticfiles/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Vite
+client/node_modules/
+client/dist/
+*.log
+
+# Archives
+*.zip
+
+# Vercel
+.vercel
+client/.vercel
+

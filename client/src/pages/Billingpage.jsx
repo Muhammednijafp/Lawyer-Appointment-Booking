@@ -1,14 +1,13 @@
-import { useEffect, useState, useContext } from "react"
-import { AuthContext } from "../context/AuthContext"
+import { useCallback, useEffect, useMemo, useState, useContext } from "react"
+import { toast, ToastContainer } from "react-toastify"
+import { AuthContext } from "../context/authContextInstance"
 import {
   getInvoices, createInvoice, markInvoicePaid,
   cancelInvoice, downloadInvoicePDF,
   createPaymentOrder, verifyPayment, getCases,
 } from "../api/fetchApi"
+import { RAZORPAY_KEY_ID } from "../api/config"
 import DashboardLayout from "../layouts/DashboardLayout"
-
-// ✅ Your Razorpay Key ID
-const RAZORPAY_KEY_ID = "rzp_test_RifDitkcb9Q5gl"
 
 function StatusBadge({ status }) {
   const map = {
@@ -34,7 +33,6 @@ function StatusBadge({ status }) {
   )
 }
 
-// ── Create Invoice Modal with Case Selector ────────────────────────────────
 function CreateInvoiceModal({ onClose, onCreated }) {
   const [cases, setCases] = useState([])
   const [loadingCases, setLoadingCases] = useState(true)
@@ -45,7 +43,6 @@ function CreateInvoiceModal({ onClose, onCreated }) {
     description: "",
     due_date: "",
   })
-  const [selectedCaseTitle, setSelectedCaseTitle] = useState("")
   const [selectedClientName, setSelectedClientName] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -69,7 +66,6 @@ function CreateInvoiceModal({ onClose, onCreated }) {
     const caseId = e.target.value
     if (!caseId) {
       setForm(p => ({ ...p, case: "", client: "" }))
-      setSelectedCaseTitle("")
       setSelectedClientName("")
       return
     }
@@ -81,7 +77,6 @@ function CreateInvoiceModal({ onClose, onCreated }) {
         client: c.client,
         description: `Legal consultation & representation for: ${c.title}`,
       }))
-      setSelectedCaseTitle(c.title)
       setSelectedClientName(c.client_username || `Client #${c.client}`)
     }
   }
@@ -139,7 +134,6 @@ function CreateInvoiceModal({ onClose, onCreated }) {
         <form onSubmit={handleSubmit} className="p-4">
           {error && <div className="alert alert-danger py-2 small mb-3">{error}</div>}
 
-          {/* Case Dropdown Picker */}
           <div className="mb-3">
             <label className="form-label small fw-bold text-dark mb-1">
               Select Legal Matter / Case <span className="text-danger">*</span>
@@ -227,45 +221,48 @@ function CreateInvoiceModal({ onClose, onCreated }) {
   )
 }
 
-// ── Main Billing Page ──────────────────────────────────────────────────────
 function BillingPage() {
   const { user } = useContext(AuthContext)
 
   const [invoices, setInvoices] = useState([])
-  const [filtered, setFiltered] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [statusFilter, setStatusFilter] = useState("All")
   const [showModal, setShowModal] = useState(false)
   const [actionLoading, setActionLoading] = useState(null)
-  const [paymentStatus, setPaymentStatus] = useState({})
 
-  useEffect(() => {
-    loadInvoices()
-  }, [])
-
-  useEffect(() => {
-    setFiltered(statusFilter === "All" ? invoices : invoices.filter(inv => inv.status === statusFilter))
-  }, [statusFilter, invoices])
-
-  const loadInvoices = async () => {
+  const loadInvoices = useCallback(async () => {
     setLoading(true)
+    setError(null)
     try {
       const res = await getInvoices()
       setInvoices(Array.isArray(res.data) ? res.data : res.data.results || [])
-    } catch (err) {
+    } catch {
       setError("Failed to load invoices.")
     }
     setLoading(false)
-  }
+  }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadInvoices()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [loadInvoices])
+
+  const filtered = useMemo(
+    () => (statusFilter === "All" ? invoices : invoices.filter(inv => inv.status === statusFilter)),
+    [statusFilter, invoices]
+  )
 
   const handleMarkPaid = async (id) => {
     setActionLoading(id + "_pay")
     try {
       await markInvoicePaid(id)
-      setInvoices(prev => prev.map(inv => inv.id === id ? { ...inv, status: "PAID" } : inv))
-    } catch (err) {
-      console.error(err)
+      setInvoices(prev => prev.map(inv => (inv.id === id ? { ...inv, status: "PAID" } : inv)))
+      toast.success("Invoice marked as PAID.")
+    } catch {
+      toast.error("Failed to update invoice status.")
     }
     setActionLoading(null)
   }
@@ -275,51 +272,53 @@ function BillingPage() {
     setActionLoading(id + "_cancel")
     try {
       await cancelInvoice(id)
-      setInvoices(prev => prev.map(inv => inv.id === id ? { ...inv, status: "CANCELLED" } : inv))
-    } catch (err) {
-      console.error(err)
+      setInvoices(prev => prev.map(inv => (inv.id === id ? { ...inv, status: "CANCELLED" } : inv)))
+      toast.success("Invoice cancelled.")
+    } catch {
+      toast.error("Failed to cancel invoice.")
     }
     setActionLoading(null)
   }
 
-  const handleDownloadPDF = async (id, invoiceNumber) => {
+  const handleDownloadPDF = async (id) => {
     setActionLoading(id + "_pdf")
     try {
       const res = await downloadInvoicePDF(id)
       const url = window.URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }))
       const link = document.createElement("a")
       link.href = url
-      link.setAttribute("download", `invoice_${invoiceNumber || id}.pdf`)
+      link.setAttribute("download", `invoice_${id}.pdf`)
       document.body.appendChild(link)
       link.click()
       link.remove()
-    } catch (err) {
-      console.error("PDF download failed:", err)
+    } catch {
+      toast.error("PDF download failed.")
     }
     setActionLoading(null)
   }
 
-  // ✅ Razorpay Payment Flow
   const handlePayNow = async (invoice) => {
+    if (!window.Razorpay) {
+      toast.error("Razorpay checkout is still loading. Please try again in a moment.")
+      return
+    }
     setActionLoading(invoice.id + "_paynow")
     try {
       const orderRes = await createPaymentOrder(invoice.id)
-      const { razorpay_order_id, amount, currency } = orderRes.data
+      const { order_id, amount, currency, key_id } = orderRes.data
 
       const options = {
-        key: RAZORPAY_KEY_ID,
-        amount: amount,
-        currency: currency,
-        name: "Law Management System",
-        description: `Invoice #${invoice.invoice_number} - Case #${invoice.case}`,
-        order_id: razorpay_order_id,
+        key: key_id || RAZORPAY_KEY_ID,
+        amount,
+        currency,
+        name: "LawCore Legal Platform",
+        description: `Invoice #${invoice.id} - Case #${invoice.case}`,
+        order_id,
         prefill: {
           name: user?.username || "",
           email: user?.email || "",
         },
-        theme: {
-          color: "#185FA5",
-        },
+        theme: { color: "#185FA5" },
         handler: async function (response) {
           try {
             await verifyPayment(invoice.id, {
@@ -327,13 +326,14 @@ function BillingPage() {
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
             })
-            setPaymentStatus(prev => ({ ...prev, [invoice.id]: "success" }))
-            setInvoices(prev => prev.map(inv =>
-              inv.id === invoice.id ? { ...inv, status: "PAID" } : inv
-            ))
-          } catch (err) {
-            setPaymentStatus(prev => ({ ...prev, [invoice.id]: "failed" }))
+            setInvoices(prev =>
+              prev.map(inv => (inv.id === invoice.id ? { ...inv, status: "PAID" } : inv))
+            )
+            toast.success("Payment verified and recorded!")
+          } catch {
+            toast.error("Payment verification failed.")
           }
+          setActionLoading(null)
         },
         modal: {
           ondismiss: function () {
@@ -343,28 +343,29 @@ function BillingPage() {
       }
 
       const rzp = new window.Razorpay(options)
-      rzp.on("payment.failed", function (response) {
-        setPaymentStatus(prev => ({ ...prev, [invoice.id]: "failed" }))
+      rzp.on("payment.failed", function () {
+        toast.error("Payment failed. Please retry.")
         setActionLoading(null)
       })
       rzp.open()
     } catch (err) {
-      console.error("Payment initiation failed:", err)
+      toast.error(err.response?.data?.error || "Payment initiation failed.")
       setActionLoading(null)
     }
   }
 
   const totalAmount = invoices.reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0)
   const paidAmount = invoices.filter(i => i.status === "PAID").reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0)
-  const pendingAmount = invoices.filter(i => i.status === "PENDING").reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0)
+  const pendingAmount = invoices.filter(i => i.status === "PENDING" || i.status === "OVERDUE").reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0)
 
   return (
     <DashboardLayout>
-      {/* Page Header */}
+      <ToastContainer position="top-right" autoClose={3000} />
+
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div>
           <h4 className="fw-bold mb-1 text-dark" style={{ letterSpacing: "-0.02em" }}>
-            Financials & Invoicing
+            Financials &amp; Invoicing
           </h4>
           <small className="text-muted">
             {user?.role === "CLIENT"
@@ -385,7 +386,8 @@ function BillingPage() {
         )}
       </div>
 
-      {/* KPI Cards */}
+      {error && <div className="alert alert-danger">{error}</div>}
+
       <div className="row g-3 mb-4">
         <div className="col-md-4">
           <div className="law-stat-card">
@@ -422,7 +424,6 @@ function BillingPage() {
         </div>
       </div>
 
-      {/* Filter Tabs */}
       <div className="d-flex gap-2 mb-3">
         {["All", "PENDING", "PAID", "OVERDUE", "CANCELLED"].map(s => (
           <button
@@ -437,7 +438,6 @@ function BillingPage() {
         ))}
       </div>
 
-      {/* Invoices Table */}
       <div className="law-card overflow-hidden">
         {loading ? (
           <div className="text-center py-5">
@@ -465,9 +465,7 @@ function BillingPage() {
               <tbody className="small">
                 {filtered.map(inv => (
                   <tr key={inv.id}>
-                    <td className="ps-4 fw-bold text-dark">
-                      #{inv.invoice_number || inv.id}
-                    </td>
+                    <td className="ps-4 fw-bold text-dark">#{inv.id}</td>
                     <td>
                       <div className="fw-semibold text-dark">{inv.case_title || `Case #${inv.case}`}</div>
                       <small className="text-muted text-truncate d-block" style={{ maxWidth: 200 }}>
@@ -486,8 +484,7 @@ function BillingPage() {
                     </td>
                     <td className="text-end pe-4">
                       <div className="d-flex gap-2 justify-content-end">
-                        {/* Client Pay Now */}
-                        {user?.role === "CLIENT" && inv.status === "PENDING" && (
+                        {user?.role === "CLIENT" && (inv.status === "PENDING" || inv.status === "OVERDUE") && (
                           <button
                             onClick={() => handlePayNow(inv)}
                             disabled={actionLoading === inv.id + "_paynow"}
@@ -497,20 +494,27 @@ function BillingPage() {
                           </button>
                         )}
 
-                        {/* Lawyer / Admin Mark Paid */}
-                        {user?.role !== "CLIENT" && inv.status === "PENDING" && (
-                          <button
-                            onClick={() => handleMarkPaid(inv.id)}
-                            disabled={actionLoading === inv.id + "_pay"}
-                            className="btn btn-sm btn-outline-success"
-                          >
-                            Mark Paid
-                          </button>
+                        {user?.role !== "CLIENT" && (inv.status === "PENDING" || inv.status === "OVERDUE") && (
+                          <>
+                            <button
+                              onClick={() => handleMarkPaid(inv.id)}
+                              disabled={actionLoading === inv.id + "_pay"}
+                              className="btn btn-sm btn-outline-success"
+                            >
+                              Mark Paid
+                            </button>
+                            <button
+                              onClick={() => handleCancel(inv.id)}
+                              disabled={actionLoading === inv.id + "_cancel"}
+                              className="btn btn-sm btn-outline-danger"
+                            >
+                              Cancel
+                            </button>
+                          </>
                         )}
 
-                        {/* Download PDF */}
                         <button
-                          onClick={() => handleDownloadPDF(inv.id, inv.invoice_number)}
+                          onClick={() => handleDownloadPDF(inv.id)}
                           disabled={actionLoading === inv.id + "_pdf"}
                           className="btn btn-sm btn-outline-secondary"
                           title="Download Receipt PDF"

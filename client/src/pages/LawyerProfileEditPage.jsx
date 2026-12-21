@@ -1,12 +1,13 @@
-import { useEffect, useState, useContext } from "react"
+import { useCallback, useEffect, useState, useContext } from "react"
 import { useNavigate } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import {
   getMyLawyerProfile,
   updateMyLawyerProfile,
   updateCurrentUser,
   applyForLawyerListing,
 } from "../api/fetchApi"
+import { getMediaUrl } from "../api/config"
 import DashboardLayout from "../layouts/DashboardLayout"
 import { toast, ToastContainer } from "react-toastify"
 
@@ -43,15 +44,7 @@ function LawyerProfileEditPage() {
   const [profileImage, setProfileImage] = useState(null)
   const [previewImage, setPreviewImage] = useState(null)
 
-  useEffect(() => {
-    if (user?.role !== "LAWYER") {
-      navigate("/dashboard")
-      return
-    }
-    loadProfile()
-  }, [])
-
-  const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
     setLoading(true)
     try {
       const res = await getMyLawyerProfile()
@@ -72,12 +65,23 @@ function LawyerProfileEditPage() {
         applied_at: d.applied_at || null,
       })
       setAccount({ phone: d.phone || "", lawyer_type: d.lawyer_type || "" })
-      if (d.profile_image) setPreviewImage(`http://127.0.0.1:8000${d.profile_image}`)
-    } catch (err) {
+      if (d.profile_image) setPreviewImage(getMediaUrl(d.profile_image))
+    } catch {
       toast.error("Failed to load advocate profile.")
     }
     setLoading(false)
-  }
+  }, [])
+
+  useEffect(() => {
+    if (user?.role !== "LAWYER") {
+      navigate("/dashboard")
+      return
+    }
+    const timer = setTimeout(() => {
+      loadProfile()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [user?.role, navigate, loadProfile])
 
   const handleProfileChange = (e) => {
     const { name, value, type, checked } = e.target
@@ -107,7 +111,7 @@ function LawyerProfileEditPage() {
     }
     setApplying(true)
     try {
-      const res = await applyForLawyerListing(profile)
+      await applyForLawyerListing(profile)
       toast.success("Application submitted for Bar Council verification!")
       setProfile(prev => ({
         ...prev,

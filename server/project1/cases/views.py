@@ -1,6 +1,6 @@
-from django.shortcuts import render
-
-# Create your views here.
+import os
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.decorators import action
@@ -27,15 +27,19 @@ class CaseViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
+        base_qs = (
+            Case.objects.select_related("client", "lawyer", "category")
+            .prefetch_related("documents__uploaded_by", "activities__user")
+            .order_by("-created_at")
+        )
 
         if user.role == "ADMIN":
-            return Case.objects.all()
+            return base_qs
 
         if user.role == "LAWYER":
-            return Case.objects.filter(lawyer=user)
+            return base_qs.filter(lawyer=user)
 
-        # CLIENT
-        return Case.objects.filter(client=user)
+        return base_qs.filter(client=user)
 
     def perform_create(self, serializer):
         case = serializer.save(client=self.request.user)
@@ -44,7 +48,7 @@ class CaseViewSet(viewsets.ModelViewSet):
             case=case,
             user=self.request.user,
             action_type="Case Created",
-            description=f"Case '{case.title}' was created."
+            description=f"Case '{case.title}' was created.",
         )
 
     def perform_update(self, serializer):
@@ -56,21 +60,17 @@ class CaseViewSet(viewsets.ModelViewSet):
                 case=case,
                 user=self.request.user,
                 action_type="Status Updated",
-                description=f"Status changed from '{old_status}' to '{case.status}'."
+                description=f"Status changed from '{old_status}' to '{case.status}'.",
             )
 
-    # =============================
-    # Upload Document
-    # =============================
     @action(detail=True, methods=["post"])
     def upload_document(self, request, pk=None):
         case = self.get_object()
 
-        # Only lawyer or client of this case can upload
         if request.user != case.client and request.user != case.lawyer:
             return Response(
                 {"error": "Not authorized to upload to this case."},
-                status=status.HTTP_403_FORBIDDEN
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         serializer = CaseDocumentSerializer(data=request.data)
@@ -81,19 +81,39 @@ class CaseViewSet(viewsets.ModelViewSet):
                 case=case,
                 user=request.user,
                 action_type="Document Uploaded",
-                description=f"Document uploaded by {request.user.username}."
+                description=f"Document uploaded by {request.user.username}.",
             )
 
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    # =============================
-    # View Activity Log
-    # =============================
+    @action(detail=True, methods=["get"], url_path="documents/(?P<doc_id>[^/.]+)/download")
+    def download_document(self, request, pk=None, doc_id=None):
+        case = self.get_object()
+        if request.user.role != "ADMIN" and request.user not in (case.client, case.lawyer):
+            return Response(
+                {"error": "Not authorized to download documents for this case."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        doc = get_object_or_404(CaseDocument, id=doc_id, case=case)
+        if not doc.document or not os.path.exists(doc.document.path):
+            return Response({"error": "Document file not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        return FileResponse(
+            open(doc.document.path, "rb"),
+            as_attachment=True,
+            filename=os.path.basename(doc.document.name),
+        )
+
     @action(detail=True, methods=["get"])
     def activity_log(self, request, pk=None):
         case = self.get_object()
-        logs = CaseActivityLog.objects.filter(case=case).order_by("-timestamp")
+        logs = (
+            CaseActivityLog.objects.filter(case=case)
+            .select_related("user")
+            .order_by("-timestamp")
+        )
         serializer = CaseActivityLogSerializer(logs, many=True)
         return Response(serializer.data)

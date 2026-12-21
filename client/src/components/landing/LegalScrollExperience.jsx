@@ -116,12 +116,6 @@ export default function LegalScrollExperience() {
         [0, 135]
     );
 
-    const doorScale = useTransform(
-        progress,
-        [0.28, 0.50, 0.62],
-        [1, 1.12, 1.45]
-    );
-
     const doorLightOpacity = useTransform(
         progress,
         [0.28, 0.40, 0.50, 0.62],
@@ -403,7 +397,7 @@ export default function LegalScrollExperience() {
                                 </div>
 
                                 <div className="courthouse-name">
-                                    LAW
+                                    LAWCORE
                                 </div>
 
                                 <div className="courthouse-subtitle">
@@ -743,7 +737,7 @@ export default function LegalScrollExperience() {
 
                             <div className="document-top-line">
                                 <span>
-                                    LAW SYSTEM
+                                    LAWCORE
                                 </span>
 
                                 <strong>

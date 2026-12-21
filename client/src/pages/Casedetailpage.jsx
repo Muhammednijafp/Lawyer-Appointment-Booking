@@ -1,7 +1,13 @@
 import { useEffect, useState, useContext } from "react"
 import { useParams, useNavigate } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
-import { getCaseById, updateCase, uploadCaseDocument, getCaseActivityLog } from "../api/fetchApi"
+import { AuthContext } from "../context/authContextInstance"
+import {
+  getCaseById,
+  updateCase,
+  uploadCaseDocument,
+  downloadCaseDocument,
+  getCaseActivityLog,
+} from "../api/fetchApi"
 import DashboardLayout from "../layouts/DashboardLayout"
 
 function StatusBadge({ status }) {
@@ -83,8 +89,22 @@ function CaseDetailPage() {
     setUploading(false)
   }
 
-  const canEdit = user?.role === "ADMIN" || user?.role === "LAWYER"
+  const handleDownloadDocument = async (doc) => {
+    try {
+      const res = await downloadCaseDocument(id, doc.id)
+      const url = window.URL.createObjectURL(new Blob([res.data]))
+      const link = document.createElement("a")
+      link.href = url
+      link.setAttribute("download", doc.document?.split("/").pop() || `document_${doc.id}`)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } catch (err) {
+      console.error("Document download failed:", err)
+    }
+  }
 
+  const canEdit = user?.role === "ADMIN" || user?.role === "LAWYER"
   const tabs = ["overview", "documents", "activity"]
 
   if (loading) return (
@@ -98,31 +118,24 @@ function CaseDetailPage() {
 
   if (error) return (
     <DashboardLayout>
-      <div style={{
-        background: "var(--color-background-danger)", color: "var(--color-text-danger)",
-        padding: "12px 16px", borderRadius: 8, fontSize: 13,
-      }}>
-        {error}
-      </div>
+      <div className="alert alert-danger">{error}</div>
     </DashboardLayout>
   )
 
   return (
     <DashboardLayout>
+      <div style={{ marginBottom: 16 }}>
+        <button
+          onClick={() => navigate("/cases")}
+          style={{
+            background: "none", border: "none", cursor: "pointer",
+            color: "var(--color-text-secondary)", fontSize: 13, padding: 0,
+          }}
+        >
+          ← Back to cases
+        </button>
+      </div>
 
-      {/* Back button */}
-      <button
-        onClick={() => navigate("/cases")}
-        style={{
-          background: "transparent", border: "none",
-          color: "var(--color-text-secondary)", fontSize: 13,
-          cursor: "pointer", marginBottom: 16, padding: 0,
-        }}
-      >
-        ← Back to cases
-      </button>
-
-      {/* Header card */}
       <div style={{
         background: "var(--color-background-primary)",
         border: "0.5px solid var(--color-border-tertiary)",
@@ -130,44 +143,26 @@ function CaseDetailPage() {
       }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
           <div>
-            <h4 style={{ fontWeight: 500, margin: "0 0 6px" }}>{caseData?.title}</h4>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+              <h4 style={{ margin: 0, fontWeight: 500 }}>{caseData?.title}</h4>
               <StatusBadge status={caseData?.status} />
-              <span style={{
-                background: "#EAF3DE", color: "#27500A",
-                padding: "3px 10px", borderRadius: 20, fontSize: 11,
-              }}>
-                {caseData?.category_name}
-              </span>
+            </div>
+            <div style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>
+              Case #{caseData?.id} · {caseData?.category_name || "Uncategorized"} · Opened {new Date(caseData?.created_at).toLocaleDateString()}
             </div>
           </div>
 
-          {/* Actions */}
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            {/* Chat button */}
-            <button
-              onClick={() => navigate(`/chat/${id}`)}
-              style={{
-                padding: "7px 16px", borderRadius: 8, fontSize: 13,
-                border: "0.5px solid var(--color-border-secondary)",
-                background: "transparent", color: "var(--color-text-primary)",
-                cursor: "pointer",
-              }}
-            >
-              💬 Chat
-            </button>
-
-            {/* Status update for lawyer/admin */}
             {canEdit && caseData?.status !== "Closed" && (
               <select
                 value={caseData?.status}
                 disabled={updating}
                 onChange={e => handleStatusUpdate(e.target.value)}
                 style={{
-                  padding: "7px 12px", borderRadius: 8, fontSize: 13,
-                  border: "0.5px solid var(--color-border-secondary)",
+                  fontSize: 13, padding: "6px 12px",
+                  borderRadius: 8, border: "0.5px solid var(--color-border-secondary)",
                   background: "var(--color-background-primary)",
-                  color: "var(--color-text-primary)", cursor: "pointer",
+                  color: "var(--color-text-primary)",
                 }}
               >
                 <option value="Pending">Pending</option>
@@ -175,30 +170,51 @@ function CaseDetailPage() {
                 <option value="Closed">Closed</option>
               </select>
             )}
+
+            <button
+              onClick={() => navigate(`/chat/${caseData?.id}`)}
+              style={{
+                fontSize: 13, padding: "7px 16px",
+                borderRadius: 8, background: "#185FA5",
+                color: "#fff", border: "none", cursor: "pointer",
+              }}
+            >
+              💬 Open Chat
+            </button>
           </div>
         </div>
 
-        {/* Meta row */}
         <div style={{
-          display: "flex", gap: 32, marginTop: 20,
-          paddingTop: 16, borderTop: "0.5px solid var(--color-border-tertiary)",
-          flexWrap: "wrap",
+          display: "flex", gap: 32, marginTop: 18, paddingTop: 16,
+          borderTop: "0.5px solid var(--color-border-tertiary)",
         }}>
-          {[
-            { label: "CLIENT", value: caseData?.client_username },
-            { label: "LAWYER", value: caseData?.lawyer_username || "Unassigned" },
-            { label: "OPENED", value: new Date(caseData?.created_at).toLocaleDateString() },
-            { label: "DOCUMENTS", value: caseData?.documents?.length || 0 },
-          ].map(item => (
-            <div key={item.label}>
-              <div style={{ fontSize: 10, color: "var(--color-text-tertiary)", marginBottom: 2 }}>{item.label}</div>
-              <div style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-primary)" }}>{item.value}</div>
+          <div>
+            <div style={{ fontSize: 10, color: "var(--color-text-tertiary)" }}>CLIENT</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-primary)" }}>
+              {caseData?.client_username || "—"}
             </div>
-          ))}
+          </div>
+          <div>
+            <div style={{ fontSize: 10, color: "var(--color-text-tertiary)" }}>LAWYER</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-primary)" }}>
+              {caseData?.lawyer_username || "Unassigned"}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 10, color: "var(--color-text-tertiary)" }}>DOCUMENTS</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-primary)" }}>
+              {caseData?.documents?.length || 0}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 10, color: "var(--color-text-tertiary)" }}>ACTIVITIES</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-primary)" }}>
+              {activityLog.length}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Tabs */}
       <div style={{
         display: "flex", gap: 4,
         borderBottom: "0.5px solid var(--color-border-tertiary)",
@@ -222,7 +238,6 @@ function CaseDetailPage() {
         ))}
       </div>
 
-      {/* ── Overview Tab ─────────────────────────────────── */}
       {activeTab === "overview" && (
         <div style={{
           background: "var(--color-background-primary)",
@@ -238,10 +253,8 @@ function CaseDetailPage() {
         </div>
       )}
 
-      {/* ── Documents Tab ─────────────────────────────────── */}
       {activeTab === "documents" && (
         <div>
-          {/* Upload section */}
           <div style={{
             background: "var(--color-background-primary)",
             border: "0.5px solid var(--color-border-tertiary)",
@@ -274,7 +287,6 @@ function CaseDetailPage() {
             </div>
           </div>
 
-          {/* Document list */}
           {caseData?.documents?.length === 0 && (
             <div style={{ textAlign: "center", padding: "40px 0", color: "var(--color-text-secondary)", fontSize: 13 }}>
               No documents uploaded yet.
@@ -299,24 +311,23 @@ function CaseDetailPage() {
                   Uploaded by {doc.uploaded_by_username} · {new Date(doc.uploaded_at).toLocaleDateString()}
                 </div>
               </div>
-              <a
-                href={`http://127.0.0.1:8000${doc.document}`}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={() => handleDownloadDocument(doc)}
                 style={{
                   fontSize: 12, padding: "4px 12px",
                   borderRadius: 8, border: "0.5px solid var(--color-border-secondary)",
-                  color: "var(--color-text-primary)", textDecoration: "none",
+                  background: "transparent",
+                  color: "var(--color-text-primary)", cursor: "pointer",
                 }}
               >
                 Download
-              </a>
+              </button>
             </div>
           ))}
         </div>
       )}
 
-      {/* ── Activity Log Tab ───────────────────────────────── */}
       {activeTab === "activity" && (
         <div>
           {activityLog.length === 0 && (
@@ -335,7 +346,6 @@ function CaseDetailPage() {
                   ? "0.5px solid var(--color-border-tertiary)" : "none",
               }}
             >
-              {/* Timeline dot */}
               <div style={{
                 width: 32, height: 32, borderRadius: "50%", flexShrink: 0,
                 background: "#E6F1FB", color: "#0C447C",
@@ -369,7 +379,6 @@ function CaseDetailPage() {
           ))}
         </div>
       )}
-
     </DashboardLayout>
   )
 }

@@ -1,19 +1,35 @@
-import { useEffect, useState, useRef } from "react"
+import { useCallback, useEffect, useState, useRef } from "react"
+import { useNavigate } from "react-router-dom"
 import { getNotifications, markNotificationRead, markAllNotificationsRead } from "../api/fetchApi"
 
 function NotificationDropdown() {
-
+  const navigate = useNavigate()
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [isOpen, setIsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const dropdownRef = useRef(null)
 
-  useEffect(() => {
-    loadNotifications()
+  const loadNotifications = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await getNotifications()
+      const list = Array.isArray(res.data) ? res.data : res.data.results || []
+      setNotifications(list)
+      setUnreadCount(list.filter(n => !n.is_read).length)
+    } catch (err) {
+      console.error("Failed to load notifications:", err)
+    }
+    setLoading(false)
   }, [])
 
-  // Close dropdown when clicking outside
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadNotifications()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [loadNotifications])
+
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
@@ -24,26 +40,11 @@ function NotificationDropdown() {
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
 
-  const loadNotifications = async () => {
-    setLoading(true)
-    try {
-      // ✅ fetchApi returns axios response directly — use res.data
-      const res = await getNotifications()
-      const list = Array.isArray(res.data) ? res.data : res.data.results || []
-      setNotifications(list)
-      setUnreadCount(list.filter(n => !n.is_read).length)
-    } catch (err) {
-      console.error("Failed to load notifications:", err)
-    }
-    setLoading(false)
-  }
-
   const handleMarkRead = async (id) => {
     try {
-      // ✅ correct function name from fetchApi
       await markNotificationRead(id)
       setNotifications(prev =>
-        prev.map(n => n.id === id ? { ...n, is_read: true } : n)
+        prev.map(n => (n.id === id ? { ...n, is_read: true } : n))
       )
       setUnreadCount(prev => Math.max(0, prev - 1))
     } catch (err) {
@@ -53,7 +54,6 @@ function NotificationDropdown() {
 
   const handleMarkAllRead = async () => {
     try {
-      // ✅ correct function name from fetchApi
       await markAllNotificationsRead()
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
       setUnreadCount(0)
@@ -62,7 +62,6 @@ function NotificationDropdown() {
     }
   }
 
-  // Badge color by notification type
   const typeBadge = (type) => {
     const map = {
       APPOINTMENT: "bg-primary",
@@ -75,8 +74,6 @@ function NotificationDropdown() {
 
   return (
     <div className="position-relative" ref={dropdownRef}>
-
-      {/* Bell button with unread badge */}
       <button
         className="btn btn-light position-relative"
         onClick={() => setIsOpen(prev => !prev)}
@@ -92,14 +89,11 @@ function NotificationDropdown() {
         )}
       </button>
 
-      {/* Dropdown panel */}
       {isOpen && (
         <div
           className="position-absolute end-0 bg-white shadow rounded border"
           style={{ width: "340px", zIndex: 1050, top: "110%" }}
         >
-
-          {/* Header */}
           <div className="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
             <span className="fw-semibold">Notifications</span>
             {unreadCount > 0 && (
@@ -112,9 +106,7 @@ function NotificationDropdown() {
             )}
           </div>
 
-          {/* List */}
           <div style={{ maxHeight: "360px", overflowY: "auto" }}>
-
             {loading && (
               <div className="text-center py-4 text-muted">
                 <small>Loading...</small>
@@ -136,7 +128,6 @@ function NotificationDropdown() {
                 style={{ cursor: "pointer" }}
                 onClick={() => !n.is_read && handleMarkRead(n.id)}
               >
-                {/* Unread dot */}
                 <div className="pt-1">
                   {!n.is_read
                     ? <span className="bg-primary rounded-circle d-inline-block" style={{ width: 8, height: 8 }} />
@@ -156,28 +147,26 @@ function NotificationDropdown() {
                     {new Date(n.created_at).toLocaleString()}
                   </small>
                 </div>
-
               </div>
             ))}
-
           </div>
 
-          {/* Footer */}
           {notifications.length > 0 && (
             <div className="text-center py-2 border-top">
               <small
                 className="text-primary"
                 style={{ cursor: "pointer" }}
-                onClick={() => setIsOpen(false)}
+                onClick={() => {
+                  setIsOpen(false)
+                  navigate("/notifications")
+                }}
               >
                 View all notifications
               </small>
             </div>
           )}
-
         </div>
       )}
-
     </div>
   )
 }

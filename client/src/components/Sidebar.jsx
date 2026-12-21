@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router-dom"
 import { useContext } from "react"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 
 function Sidebar() {
   const { user } = useContext(AuthContext)
@@ -53,7 +53,7 @@ function Sidebar() {
           </div>
           <div>
             <div className="fw-bold text-white fs-5" style={{ letterSpacing: "-0.02em", lineHeight: 1.2 }}>
-              LexCore
+              LawCore
             </div>
             <span
               className="badge px-2 py-0.5 rounded-pill"
@@ -124,6 +124,18 @@ function Sidebar() {
               </li>
               <li className="nav-item">
                 <Link
+                  to="/hearings"
+                  className={`nav-link d-flex align-items-center gap-3 px-3 py-2 rounded-3 text-decoration-none ${
+                    isActive("/hearings") ? "bg-primary text-white fw-bold shadow-sm" : "text-white-50"
+                  }`}
+                  style={{ fontSize: "13.5px", backgroundColor: isActive("/hearings") ? "#185FA5" : "transparent" }}
+                >
+                  <span style={{ fontSize: "16px" }}>🏛️</span>
+                  <span>Hearings</span>
+                </Link>
+              </li>
+              <li className="nav-item">
+                <Link
                   to="/billing"
                   className={`nav-link d-flex align-items-center gap-3 px-3 py-2 rounded-3 text-decoration-none ${
                     isActive("/billing") ? "bg-primary text-white fw-bold shadow-sm" : "text-white-50"
@@ -144,6 +156,18 @@ function Sidebar() {
                 >
                   <span style={{ fontSize: "16px" }}>👨‍⚖️</span>
                   <span>Lawyers Directory</span>
+                </Link>
+              </li>
+              <li className="nav-item">
+                <Link
+                  to="/clients"
+                  className={`nav-link d-flex align-items-center gap-3 px-3 py-2 rounded-3 text-decoration-none ${
+                    isActive("/clients") ? "bg-primary text-white fw-bold shadow-sm" : "text-white-50"
+                  }`}
+                  style={{ fontSize: "13.5px", backgroundColor: isActive("/clients") ? "#185FA5" : "transparent" }}
+                >
+                  <span style={{ fontSize: "16px" }}>👥</span>
+                  <span>Clients</span>
                 </Link>
               </li>
             </>
@@ -174,6 +198,18 @@ function Sidebar() {
                 >
                   <span style={{ fontSize: "16px" }}>📅</span>
                   <span>Consultations</span>
+                </Link>
+              </li>
+              <li className="nav-item">
+                <Link
+                  to="/hearings"
+                  className={`nav-link d-flex align-items-center gap-3 px-3 py-2 rounded-3 text-decoration-none ${
+                    isActive("/hearings") ? "bg-primary text-white fw-bold shadow-sm" : "text-white-50"
+                  }`}
+                  style={{ fontSize: "13.5px", backgroundColor: isActive("/hearings") ? "#185FA5" : "transparent" }}
+                >
+                  <span style={{ fontSize: "16px" }}>🏛️</span>
+                  <span>Hearings</span>
                 </Link>
               </li>
               <li className="nav-item">
@@ -240,6 +276,18 @@ function Sidebar() {
                 >
                   <span style={{ fontSize: "16px" }}>📅</span>
                   <span>Bookings</span>
+                </Link>
+              </li>
+              <li className="nav-item">
+                <Link
+                  to="/hearings"
+                  className={`nav-link d-flex align-items-center gap-3 px-3 py-2 rounded-3 text-decoration-none ${
+                    isActive("/hearings") ? "bg-primary text-white fw-bold shadow-sm" : "text-white-50"
+                  }`}
+                  style={{ fontSize: "13.5px", backgroundColor: isActive("/hearings") ? "#185FA5" : "transparent" }}
+                >
+                  <span style={{ fontSize: "16px" }}>🏛️</span>
+                  <span>Hearings</span>
                 </Link>
               </li>
               <li className="nav-item">

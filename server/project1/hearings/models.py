@@ -1,49 +1,42 @@
-from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
-from cases.models import Case
-from billing.models import Invoice
-from appointments.models import Appointment
-from notifications.models import Notification
+from django.conf import settings
+from django.db import models
 
 
-class DashboardView(APIView):
-    permission_classes = [IsAuthenticated]
+class Hearing(models.Model):
+    STATUS_CHOICES = (
+        ('Scheduled', 'Scheduled'),
+        ('Completed', 'Completed'),
+        ('Adjourned', 'Adjourned'),
+        ('Cancelled', 'Cancelled'),
+    )
 
-    def get(self, request):
-        user = request.user
+    case = models.ForeignKey(
+        'cases.Case',
+        on_delete=models.CASCADE,
+        related_name='hearings',
+    )
+    title = models.CharField(max_length=255)
+    court_name = models.CharField(max_length=255)
+    judge_name = models.CharField(max_length=150, blank=True, null=True)
+    hearing_date = models.DateTimeField(db_index=True)
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='Scheduled',
+        db_index=True,
+    )
+    notes = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='created_hearings',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
-        if user.role == "ADMIN":
-            data = {
-                "total_cases": Case.objects.count(),
-                "total_invoices": Invoice.objects.count(),
-                "pending_invoices": Invoice.objects.filter(status="Unpaid").count(),
-                "appointments": Appointment.objects.count(),
-            }
+    class Meta:
+        ordering = ['hearing_date']
 
-        elif user.role == "LAWYER":
-            data = {
-                "total_cases": Case.objects.filter(lawyer=user).count(),
-                "pending_invoices": Invoice.objects.filter(
-                    case__lawyer=user,
-                    status="Unpaid"
-                ).count(),
-                "appointments": Appointment.objects.filter(lawyer=user).count(),
-            }
-
-        else:  # CLIENT
-            data = {
-                "total_cases": Case.objects.filter(client=user).count(),
-                "pending_invoices": Invoice.objects.filter(
-                    client=user,
-                    status="Unpaid"
-                ).count(),
-                "appointments": Appointment.objects.filter(client=user).count(),
-            }
-
-        data["unread_notifications"] = Notification.objects.filter(
-            user=user,
-            is_read=False
-        ).count()
-
-        return Response(data)
+    def __str__(self):
+        return f"{self.title} ({self.case.title}) - {self.status}"

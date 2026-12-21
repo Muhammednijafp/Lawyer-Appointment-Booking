@@ -1,8 +1,172 @@
 import { useState, useEffect, useContext } from "react"
 import { useNavigate, Link } from "react-router-dom"
-import { getLawyers } from "../api/fetchApi"
-import { AuthContext } from "../context/AuthContext"
+import { toast, ToastContainer } from "react-toastify"
+import { getLawyers, submitSupportMessage } from "../api/fetchApi"
+import { AuthContext } from "../context/authContextInstance"
 import LegalScrollExperience from "../components/landing/LegalScrollExperience"
+
+// ── Support / Complaint Modal ───────────────────────────────────────────────
+function SupportContactModal({ user, onClose }) {
+  const [form, setForm] = useState({
+    name: user?.username || "",
+    email: user?.email || "",
+    category: "COMPLAINT",
+    subject: "",
+    message: "",
+  })
+  const [submitting, setSubmitting] = useState(false)
+  const [ticketId, setTicketId] = useState(null)
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (!form.name.trim() || !form.email.trim() || !form.subject.trim() || !form.message.trim()) {
+      toast.error("Please fill in all fields before sending.")
+      return
+    }
+    setSubmitting(true)
+    try {
+      const res = await submitSupportMessage(form)
+      setTicketId(res.data?.ticket_id || "RECEIVED")
+      toast.success("Message sent to LawCore Support!")
+    } catch (err) {
+      const firstErr = Object.values(err.response?.data || {})?.[0]
+      const message = Array.isArray(firstErr) ? firstErr[0] : (err.response?.data?.detail || "Could not send message. Please email support@lawcore.legal directly.")
+      toast.error(message)
+    }
+    setSubmitting(false)
+  }
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        backgroundColor: "rgba(6, 10, 20, 0.75)",
+        backdropFilter: "blur(6px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 2050,
+        padding: 16,
+      }}
+      onClick={onClose}
+    >
+      <div
+        className="card border-0 shadow-lg"
+        style={{ width: "100%", maxWidth: 520, borderRadius: 16, overflow: "hidden" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="p-4 d-flex justify-content-between align-items-center text-white"
+          style={{ background: "linear-gradient(135deg, #0A1128 0%, #152246 100%)" }}
+        >
+          <div>
+            <h5 className="fw-bold mb-0">Contact LawCore Support</h5>
+            <small className="text-white-50">Report a complaint, issue, or platform feedback</small>
+          </div>
+          <button type="button" onClick={onClose} className="btn-close btn-close-white" aria-label="Close" />
+        </div>
+
+        <div className="p-4 bg-white">
+          {ticketId ? (
+            <div className="text-center py-3">
+              <div style={{ fontSize: 40, marginBottom: 10 }}>✉️</div>
+              <h5 className="fw-bold text-dark">Message Dispatched</h5>
+              <p className="text-secondary small mb-3">
+                Thank you for contacting LawCore. Your ticket reference is <strong>#{ticketId}</strong>. Our support team will reply to <strong>{form.email}</strong>.
+              </p>
+              <button type="button" onClick={onClose} className="btn btn-primary px-4 fw-semibold">
+                Done
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit}>
+              <div className="row g-2 mb-3">
+                <div className="col-md-6">
+                  <label className="form-label small fw-semibold text-secondary mb-1">Full Name *</label>
+                  <input
+                    className="form-control form-control-sm"
+                    value={form.name}
+                    onChange={(e) => setForm(p => ({ ...p, name: e.target.value }))}
+                    placeholder="Your name"
+                    required
+                  />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label small fw-semibold text-secondary mb-1">Email Address *</label>
+                  <input
+                    type="email"
+                    className="form-control form-control-sm"
+                    value={form.email}
+                    onChange={(e) => setForm(p => ({ ...p, email: e.target.value }))}
+                    placeholder="you@example.com"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="row g-2 mb-3">
+                <div className="col-md-5">
+                  <label className="form-label small fw-semibold text-secondary mb-1">Topic *</label>
+                  <select
+                    className="form-select form-select-sm"
+                    value={form.category}
+                    onChange={(e) => setForm(p => ({ ...p, category: e.target.value }))}
+                  >
+                    <option value="COMPLAINT">Site Complaint</option>
+                    <option value="TECHNICAL">Technical Issue</option>
+                    <option value="VERIFICATION_HELP">Bar Verification Help</option>
+                    <option value="FEEDBACK">Feedback / Suggestion</option>
+                    <option value="GENERAL">General Inquiry</option>
+                  </select>
+                </div>
+                <div className="col-md-7">
+                  <label className="form-label small fw-semibold text-secondary mb-1">Subject *</label>
+                  <input
+                    className="form-control form-control-sm"
+                    value={form.subject}
+                    onChange={(e) => setForm(p => ({ ...p, subject: e.target.value }))}
+                    placeholder="Brief summary of your complaint or inquiry"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label small fw-semibold text-secondary mb-1">Message Details *</label>
+                <textarea
+                  rows={4}
+                  className="form-control form-control-sm"
+                  value={form.message}
+                  onChange={(e) => setForm(p => ({ ...p, message: e.target.value }))}
+                  placeholder="Describe the issue, complaint, or feedback in detail..."
+                  required
+                />
+              </div>
+
+              <div className="d-flex justify-content-between align-items-center pt-2">
+                <a
+                  href={`mailto:support@lawcore.legal?subject=${encodeURIComponent(form.subject || "LawCore Support / Complaint")}`}
+                  className="small text-decoration-none text-primary fw-semibold"
+                >
+                  Open in Mail App ↗
+                </a>
+                <div className="d-flex gap-2">
+                  <button type="button" onClick={onClose} className="btn btn-sm btn-outline-secondary px-3">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={submitting} className="btn btn-sm btn-primary px-4 fw-bold">
+                    {submitting ? "Sending..." : "Send Email"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 // ── Classical & Modern Legal Quotes ─────────────────────────────────────────
 const QUOTES = [
@@ -142,6 +306,7 @@ function LandingPage() {
   const [search, setSearch] = useState("")
   const [lawyerCount, setLawyerCount] = useState(0)
   const [scrolled, setScrolled] = useState(false)
+  const [showSupportModal, setShowSupportModal] = useState(false)
   const { user } = useContext(AuthContext)
 
   useEffect(() => {
@@ -150,7 +315,9 @@ function LandingPage() {
         const res = await getLawyers()
         const data = Array.isArray(res.data) ? res.data : res.data.results || []
         setLawyerCount(data.length)
-      } catch (err) {}
+      } catch {
+        // Public stats fallback stays visible if directory fetch fails
+      }
     }
     loadStats()
 
@@ -228,6 +395,7 @@ function LandingPage() {
 
   return (
     <div style={{ backgroundColor: "#FFFFFF", color: "#0F172A", minHeight: "100vh" }}>
+      <ToastContainer position="top-right" autoClose={3000} />
 
       {/* ── UPGRADED NAVIGATION BAR ─────────────────────────────────────── */}
       <nav
@@ -280,7 +448,7 @@ function LandingPage() {
                 lineHeight: 1.1,
               }}
             >
-              LexCore
+              LawCore
             </div>
             <div
               style={{
@@ -303,6 +471,7 @@ function LandingPage() {
             { label: "Practice Areas", href: "#practices" },
             { label: "How It Works", href: "#how-it-works" },
             { label: "Bar Verification", href: "#verification" },
+            { label: "Support", href: "#contact-support" },
           ].map(item => (
             <a
               key={item.label}
@@ -761,7 +930,7 @@ function LandingPage() {
               </h2>
               <p className="text-white-50 mb-4" style={{ lineHeight: 1.7, fontSize: "15px" }}>
                 Under the Advocates Act, practicing legal counsel must hold an active enrollment certificate.
-                On LexCore, every advocate undergoes mandatory enrollment verification before appearing in search results:
+                On LawCore, every advocate undergoes mandatory enrollment verification before appearing in search results:
               </p>
 
               <div className="d-flex flex-column gap-3 mb-4">
@@ -786,7 +955,7 @@ function LandingPage() {
               </div>
 
               <button
-                onClick={() => navigate("/register")}
+                onClick={() => navigate("/register?role=LAWYER")}
                 className="btn btn-law-gold text-white fw-bold px-4 py-2"
               >
                 Register as an Enrolled Advocate →
@@ -922,7 +1091,7 @@ function LandingPage() {
               Enterprise Standards
             </span>
             <h2 style={{ fontSize: 36, fontWeight: 800, color: "#0F172A", margin: "14px 0 10px" }}>
-              Why Choose LexCore
+              Why Choose LawCore
             </h2>
             <p style={{ fontSize: 16, color: "#64748B", margin: 0 }}>
               The modern standard for transparent legal counsel, case filing, and dispute advocacy.
@@ -986,7 +1155,7 @@ function LandingPage() {
               Search Verified Advocates →
             </button>
             <button
-              onClick={() => navigate("/register")}
+              onClick={() => navigate("/register?role=LAWYER")}
               className="btn btn-outline-light fw-semibold px-4 py-3 rounded-3"
             >
               Register as an Advocate
@@ -1024,7 +1193,7 @@ function LandingPage() {
                   ⚖️
                 </div>
                 <span className="fw-bold text-white fs-5" style={{ letterSpacing: "-0.02em" }}>
-                  LexCore
+                  LawCore
                 </span>
               </div>
               <p className="small mb-3" style={{ lineHeight: 1.7, color: "rgba(255, 255, 255, 0.6)" }}>
@@ -1071,11 +1240,11 @@ function LandingPage() {
               </h6>
               <ul className="list-unstyled d-flex flex-column gap-2 small">
                 {[
-                  { label: "Apply for Directory Listing", action: () => navigate("/profile/edit") },
-                  { label: "Bar Council Verification Policy", action: () => navigate("/lawyers") },
-                  { label: "Case Docket & Hearings", action: () => navigate("/dashboard") },
+                  { label: "Apply for Directory Listing", action: () => navigate(user?.role === "LAWYER" ? "/profile/edit" : "/register?role=LAWYER") },
+                  { label: "Bar Council Verification Policy", action: () => document.getElementById("verification")?.scrollIntoView({ behavior: "smooth" }) },
+                  { label: "Case Docket & Hearings", action: () => navigate("/hearings") },
                   { label: "Fee Invoicing & Razorpay", action: () => navigate("/billing") },
-                  { label: "Advocate Code of Conduct", action: () => navigate("/lawyers") },
+                  { label: "Browse Verified Advocates", action: () => navigate("/lawyers?verified=true") },
                 ].map(item => (
                   <li key={item.label}>
                     <button
@@ -1092,17 +1261,29 @@ function LandingPage() {
               </ul>
             </div>
 
-            {/* Col 4: Platform & Support */}
-            <div className="col-lg-3 col-md-6">
+            {/* Col 4: Platform & Support Mailing */}
+            <div className="col-lg-3 col-md-6" id="contact-support">
               <h6 className="fw-bold text-white text-uppercase small mb-3" style={{ letterSpacing: "1px" }}>
-                Client Assistance
+                Complaints &amp; Support
               </h6>
               <p className="small mb-3" style={{ color: "rgba(255, 255, 255, 0.6)", lineHeight: 1.6 }}>
-                Need emergency bail counsel or high court representation? Search our verified directory 24/7.
+                Have a complaint, verification issue, or feedback about LawCore? Contact our team directly.
               </p>
-              <div className="p-3 rounded-3" style={{ background: "rgba(255, 255, 255, 0.05)", border: "1px solid rgba(255, 255, 255, 0.1)" }}>
-                <small className="text-white-50 d-block mb-1">Direct Consultation Support</small>
-                <div className="fw-bold text-white small">⚖️ verified@lexcore.legal</div>
+              <div className="p-3 rounded-3 d-flex flex-column gap-2" style={{ background: "rgba(255, 255, 255, 0.05)", border: "1px solid rgba(255, 255, 255, 0.12)" }}>
+                <a
+                  href="mailto:support@lawcore.legal?subject=LawCore%20Support%20%2F%20Complaint"
+                  className="fw-bold text-white small text-decoration-none d-flex align-items-center gap-2"
+                >
+                  <span>✉️</span>
+                  <span>support@lawcore.legal</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowSupportModal(true)}
+                  className="btn btn-sm btn-law-gold text-white fw-bold w-100 mt-1"
+                >
+                  Send Complaint / Feedback
+                </button>
               </div>
             </div>
           </div>
@@ -1113,14 +1294,18 @@ function LandingPage() {
             style={{ borderColor: "rgba(255, 255, 255, 0.08)", fontSize: "12px", color: "rgba(255, 255, 255, 0.4)" }}
           >
             <div>
-              © 2026 LexCore Legal Technologies. All rights reserved. Registered under Indian Jurisdictions.
+              © 2026 LawCore Legal Technologies. All rights reserved. Registered under Indian Jurisdictions.
             </div>
             <div>
-              Disclaimer: LexCore is a legal technology platform. Advocate listings adhere to the Advocates Act & Bar Council rules.
+              Disclaimer: LawCore is a legal technology platform. Advocate listings adhere to the Advocates Act &amp; Bar Council rules.
             </div>
           </div>
         </div>
       </footer>
+
+      {showSupportModal && (
+        <SupportContactModal user={user} onClose={() => setShowSupportModal(false)} />
+      )}
 
     </div>
   )

@@ -16,10 +16,12 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "description",
             "status",
             "due_date",
+            "razorpay_order_id",
+            "paid_at",
             "created_at",
         ]
 
-        read_only_fields = ["status", "created_at", "client"]
+        read_only_fields = ["status", "created_at", "client", "razorpay_order_id", "paid_at"]
 
         extra_kwargs = {
             "client": {"required": False}

@@ -1,7 +1,8 @@
-import { useEffect, useState, useContext } from "react"
+import { useCallback, useEffect, useState, useContext } from "react"
 import { useNavigate, Link } from "react-router-dom"
-import { AuthContext } from "../context/AuthContext"
+import { AuthContext } from "../context/authContextInstance"
 import { getLawyers, verifyLawyer } from "../api/fetchApi"
+import { getMediaUrl } from "../api/config"
 import { toast, ToastContainer } from "react-toastify"
 
 function StarRating({ rating }) {
@@ -54,7 +55,7 @@ function LawyerCard({ lawyer, onView, onBook, userRole, onAdminAction }) {
           >
             {lawyer.profile_image ? (
               <img
-                src={`http://127.0.0.1:8000${lawyer.profile_image}`}
+                src={getMediaUrl(lawyer.profile_image)}
                 alt=""
                 style={{ width: "100%", height: "100%", objectFit: "cover" }}
               />
@@ -174,18 +175,20 @@ function LawyerCard({ lawyer, onView, onBook, userRole, onAdminAction }) {
           >
             View Profile
           </button>
-          <button
-            onClick={() => onBook(lawyer)}
-            disabled={!lawyer.is_available}
-            className="btn btn-sm btn-primary flex-fill fw-bold"
-            style={{
-              borderRadius: "8px",
-              background: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
-              borderColor: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
-            }}
-          >
-            Book Now
-          </button>
+          {(!userRole || userRole === "CLIENT") && (
+            <button
+              onClick={() => onBook(lawyer)}
+              disabled={!lawyer.is_available}
+              className="btn btn-sm btn-primary flex-fill fw-bold"
+              style={{
+                borderRadius: "8px",
+                background: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
+                borderColor: lawyer.is_available ? "var(--color-primary)" : "#CBD5E1",
+              }}
+            >
+              Book Now
+            </button>
+          )}
         </div>
 
         {/* Admin Quick Verification Action */}
@@ -229,11 +232,7 @@ function LawyersPage() {
   const [availableOnly, setAvailableOnly] = useState(false)
   const [sort, setSort] = useState("-average_rating")
 
-  useEffect(() => {
-    loadLawyers()
-  }, [specialization, courtLevel, verifiedOnly, availableOnly, sort])
-
-  const loadLawyers = async () => {
+  const loadLawyers = useCallback(async () => {
     setLoading(true)
     try {
       const params = {}
@@ -245,11 +244,18 @@ function LawyersPage() {
 
       const res = await getLawyers(params)
       setLawyers(Array.isArray(res.data) ? res.data : res.data.results || [])
-    } catch (err) {
+    } catch {
       setError("Failed to load lawyers.")
     }
     setLoading(false)
-  }
+  }, [specialization, courtLevel, verifiedOnly, availableOnly, sort])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadLawyers()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [loadLawyers])
 
   const handleBook = (lawyer) => {
     const appointmentUrl = `/appointments?lawyer=${lawyer.user_id}&name=${lawyer.username}`
@@ -265,7 +271,7 @@ function LawyersPage() {
       await verifyLawyer(userId, { action })
       toast.success(`Advocate ${action === "approve" ? "verified" : "updated"} successfully!`)
       loadLawyers()
-    } catch (err) {
+    } catch {
       toast.error("Failed to update advocate status.")
     }
   }
@@ -298,7 +304,7 @@ function LawyersPage() {
           >
             ⚖️
           </div>
-          <span className="fw-bold text-dark fs-5">LexCore Advocates</span>
+          <span className="fw-bold text-dark fs-5">LawCore Advocates</span>
         </Link>
 
         <div className="d-flex align-items-center gap-2">
